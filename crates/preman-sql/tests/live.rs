@@ -260,3 +260,78 @@ fn sleep_sql(name: &str) -> &'static str {
          information_schema.columns c"
     }
 }
+
+fn probe(url: &str) -> preman_sql::ProbeOutcome {
+    runtime().block_on(preman_sql::probe(
+        url.to_owned(),
+        std::path::PathBuf::from("/"),
+        preman_tls::certs::TlsCertOptions::default(),
+        5000,
+        Box::pin(std::future::pending()),
+    ))
+}
+
+/// The password of `url` replaced, so the server refuses it.
+fn wrong_password(url: &str) -> String {
+    let (head, tail) = url.split_once('@').expect("a url with user info");
+    let (scheme, user_info) = head.split_once("://").expect("a url with a scheme");
+    let user = user_info.split(':').next().unwrap_or(user_info);
+    format!("{scheme}://{user}:not-the-password@{tail}")
+}
+
+#[test]
+#[ignore = "needs live servers"]
+fn given_live_servers_when_tested_then_each_names_its_server_and_tls() {
+    for (name, url) in urls() {
+        let outcome = probe(&url);
+        let probe = outcome
+            .result
+            .unwrap_or_else(|error| panic!("{name}: {} {:?}", error.message, error.details));
+        let expected = match name {
+            TIDB_URL => "TiDB v",
+            POSTGRES_URL => "Postgres ",
+            _ => "MySQL ",
+        };
+        assert!(
+            probe.server.starts_with(expected),
+            "{name}: {}",
+            probe.server
+        );
+        assert_eq!(probe.tls, Some(preman_sql::TlsFacts::Off), "{name}");
+    }
+}
+
+#[test]
+#[ignore = "needs live servers"]
+fn given_a_wrong_password_when_tested_then_the_servers_message_and_code_come_back() {
+    for (name, url) in urls() {
+        let error = probe(&wrong_password(&url))
+            .result
+            .expect_err("a wrong password is refused");
+        assert_eq!(error.exit_code, Exit::Business, "{name}: {}", error.message);
+        let code = &error.details[0];
+        let expected = match name {
+            TIDB_URL => "TiDB 1045, SQLSTATE 28000",
+            POSTGRES_URL => "Postgres SQLSTATE 28P01",
+            _ => "MySQL 1045, SQLSTATE 28000",
+        };
+        assert_eq!(code, expected, "{name}: {}", error.message);
+    }
+}
+
+#[test]
+#[ignore = "needs a live MySQL"]
+fn given_mysql_with_tls_required_when_tested_then_the_tls_version_comes_back_unchecked() {
+    let Ok(url) = std::env::var(MYSQL_URL) else {
+        return;
+    };
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let probe = probe(&format!("{url}{separator}ssl-mode=REQUIRED"))
+        .result
+        .unwrap_or_else(|error| panic!("{} {:?}", error.message, error.details));
+    let Some(preman_sql::TlsFacts::On { version, check }) = probe.tls else {
+        panic!("TLS is on: {:?}", probe.tls);
+    };
+    assert!(version.is_some_and(|v| v.starts_with("TLSv")));
+    assert_eq!(check, preman_sql::CertCheck::NotChecked);
+}

@@ -669,6 +669,54 @@ pub enum EngineCall {
         hold_id: u64,
         commit: bool,
     },
+    /// Every connection read in `environment`, for the sidebar and the picker: a
+    /// `Vec<ConnectionPlace>` (record 133).
+    SqlConnectionPlaces {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// One connection as its tab edits it: a `ConnectionDetail`.
+    SqlConnectionRead {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// Creates the connection, or writes it over `previous`, renaming it when the names differ.
+    /// Only the edited values change in the file (record 069).
+    SqlConnectionSave {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous: Option<String>,
+        name: String,
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    /// A copy of the connection under a free name, which is the answer.
+    SqlConnectionDuplicate {
+        name: String,
+    },
+    SqlConnectionDelete {
+        name: String,
+    },
+    /// Connects once to `url` read in `environment`, reads the version and closes: a
+    /// `ConnectionTest`.
+    SqlConnectionTest {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// The SQL requests that reach the connection in `environment`: a `Vec<ConnectionUse>`.
+    SqlConnectionUsedBy {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// Moves the connection's literal password into the personal `environment` and writes its
+    /// `{{variable}}` in the url; the answer is the variable's name.
+    SqlConnectionMovePassword {
+        name: String,
+        environment: String,
+    },
     /// Every node kind preman runs, as the palette and the inspector draw them: a
     /// `Vec<KindDescriptor>`.
     FlowKinds,

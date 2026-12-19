@@ -12,6 +12,7 @@ use tokio_postgres::{Config, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::bind::Param;
+use crate::probe::{CertCheck, TlsFacts, host_of};
 use crate::value::{self, Collector};
 use crate::{
     Column, Decision, Dialect, Ending, Finish, Query, SqlResult, Stop, ending_for, rejected,
@@ -19,6 +20,11 @@ use crate::{
 };
 
 const SSL_MODE_PARAM: &str = "sslmode";
+/// The schema a connection names for requests that name none (record 134).
+const SCHEMA_PARAM: &str = preman_sql_url::SCHEMA_PARAM;
+/// The only statement a connection test runs: the version, and the session's TLS version when
+/// TLS is in use.
+const VERSION_AND_TLS_PROBE: &str = "SELECT current_setting('server_version'), (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)";
 /// The server cancelled the statement: `statement_timeout`, or preman's cancel request.
 const QUERY_CANCELED: &str = "57014";
 /// Rows fetched from the portal per round trip, so the byte mark can stop a long result early.
@@ -47,7 +53,9 @@ enum Tls {
     Verify,
 }
 
-fn split_url(url: &str) -> Result<(String, Tls), PremanError> {
+/// The url tokio-postgres reads, without the `sslmode` and `schema` it would refuse or read its own
+/// way, the TLS mode, and the connection's default schema.
+fn split_url(url: &str) -> Result<(String, Tls, Option<String>), PremanError> {
     let bad = |detail: String| {
         PremanError::new(format!(
             "connection url \"{}\" does not parse",
@@ -57,10 +65,14 @@ fn split_url(url: &str) -> Result<(String, Tls), PremanError> {
     };
     let mut parsed = url::Url::parse(url).map_err(|error| bad(error.to_string()))?;
     let mut tls = Tls::Prefer;
+    let mut schema = None;
     let kept = parsed
         .query_pairs()
         .filter_map(|(key, value)| {
-            if key == SSL_MODE_PARAM {
+            if key == SCHEMA_PARAM {
+                schema = Some(value.into_owned()).filter(|schema| !schema.is_empty());
+                None
+            } else if key == SSL_MODE_PARAM {
                 tls = match value.as_ref() {
                     "disable" | "allow" => Tls::Disable,
                     "require" => Tls::Require,
@@ -78,7 +90,7 @@ fn split_url(url: &str) -> Result<(String, Tls), PremanError> {
     } else {
         parsed.query_pairs_mut().clear().extend_pairs(kept);
     }
-    Ok((parsed.into(), tls))
+    Ok((parsed.into(), tls, schema))
 }
 
 fn connector(query: &Query, tls: Tls) -> Result<MakeRustlsConnect, PremanError> {
@@ -134,7 +146,46 @@ pub(crate) async fn execute<F: Finish>(
     stop: &mut Stop<'_>,
     finish: &mut F,
 ) -> Result<SqlResult, PremanError> {
-    let (url, tls) = split_url(&query.url)?;
+    let (url, tls, schema) = split_url(&query.url)?;
+    let defaulted;
+    let query = match schema {
+        Some(schema) if query.settings.schema.as_deref().is_none_or(str::is_empty) => {
+            let mut with_schema = query.clone();
+            with_schema.settings.schema = Some(schema);
+            defaulted = with_schema;
+            &defaulted
+        }
+        _ => query,
+    };
+    let (mut client, driver, make) = connect(query, &url, tls, stop, |error, query| {
+        unreachable(Dialect::Postgres, &query.url, error)
+    })
+    .await?;
+    let cancel = client.cancel_token();
+    let timeout_ms = stop.timeout_ms();
+    let ran = statement(&mut client, query, stop, finish, timeout_ms).await;
+    if ran.is_err() && stop.interrupted.is_some() {
+        let _ = cancel.cancel_query(make).await;
+    }
+    drop(client);
+    driver.abort();
+    ran
+}
+
+async fn connect(
+    query: &Query,
+    url: &str,
+    tls: Tls,
+    stop: &mut Stop<'_>,
+    refused: fn(&tokio_postgres::Error, &Query) -> PremanError,
+) -> Result<
+    (
+        tokio_postgres::Client,
+        tokio::task::JoinHandle<()>,
+        MakeRustlsConnect,
+    ),
+    PremanError,
+> {
     let mut config = url.parse::<Config>().map_err(|error| {
         PremanError::new(format!(
             "connection url \"{}\" does not parse",
@@ -148,26 +199,72 @@ pub(crate) async fn execute<F: Finish>(
         Tls::Require | Tls::Verify => SslMode::Require,
     });
     let make = connector(query, tls)?;
-    let (mut client, connection) = stop
+    let (client, connection) = stop
         .guard(async {
             config
                 .connect(make.clone())
                 .await
-                .map_err(|error| unreachable(Dialect::Postgres, &query.url, error))
+                .map_err(|error| refused(&error, query))
         })
         .await?;
     let driver = tokio::spawn(async move {
         let _ = connection.await;
     });
-    let cancel = client.cancel_token();
-    let timeout_ms = stop.timeout_ms();
-    let ran = statement(&mut client, query, stop, finish, timeout_ms).await;
-    if ran.is_err() && stop.interrupted.is_some() {
-        let _ = cancel.cancel_query(make).await;
+    Ok((client, driver, make))
+}
+
+/// A refusal while connecting carries the server's message and SQLSTATE, as a statement's does.
+fn connect_failure(error: &tokio_postgres::Error, query: &Query) -> PremanError {
+    match error.as_db_error() {
+        Some(db) => rejected(
+            db.message(),
+            vec![format!("Postgres SQLSTATE {}", db.code().code())],
+        ),
+        None => unreachable(Dialect::Postgres, &query.url, error),
     }
+}
+
+/// A connection test (record 134): connect, read the version and the session's TLS version in one
+/// statement, close.
+pub(crate) async fn probe(
+    query: &Query,
+    stop: &mut Stop<'_>,
+) -> Result<(String, Option<TlsFacts>), PremanError> {
+    let (url, tls, _) = split_url(&query.url)?;
+    let (client, driver, _) = connect(query, &url, tls, stop, connect_failure).await?;
+    let row = stop
+        .guard(async {
+            client
+                .simple_query(VERSION_AND_TLS_PROBE)
+                .await
+                .map_err(|error| connect_failure(&error, query))
+        })
+        .await;
     drop(client);
     driver.abort();
-    ran
+    let (version, tls_version) = row?
+        .into_iter()
+        .find_map(|message| match message {
+            tokio_postgres::SimpleQueryMessage::Row(row) => Some((
+                row.get(0).unwrap_or_default().to_owned(),
+                row.get(1).map(str::to_owned),
+            )),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let version = version.split_whitespace().next().unwrap_or_default();
+    let facts = match tls_version {
+        None => TlsFacts::Off,
+        Some(version) => TlsFacts::On {
+            version: Some(version),
+            check: if tls == Tls::Verify && !query.tls.insecure {
+                CertCheck::Host(host_of(&query.url))
+            } else {
+                CertCheck::NotChecked
+            },
+        },
+    };
+    Ok((format!("{SERVER_PREFIX} {version}"), Some(facts)))
 }
 
 /// Runs the statement and finishes its transaction; the transaction borrows the client, so both
@@ -532,10 +629,13 @@ mod tests {
 
     #[test]
     fn given_sslmode_when_split_then_it_leaves_the_url() {
-        let (url, tls) =
-            split_url("postgres://u:p@h:5432/shop?sslmode=verify-full&application_name=x").unwrap();
+        let (url, tls, schema) = split_url(
+            "postgres://u:p@h:5432/shop?sslmode=verify-full&schema=sales&application_name=x",
+        )
+        .unwrap();
         assert_eq!(url, "postgres://u:p@h:5432/shop?application_name=x");
         assert_eq!(tls, Tls::Verify);
+        assert_eq!(schema.as_deref(), Some("sales"));
         assert_eq!(split_url("postgres://h/db").unwrap().1, Tls::Prefer);
     }
 

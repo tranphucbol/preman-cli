@@ -877,6 +877,16 @@ impl EngineHost {
         read_variables(root, write.environment.as_deref(), write.at.as_deref())
     }
 
+    /// A write outside the catalog (`.postman/connections.yaml`, an environment's file), made
+    /// under the same lock as every other write so two never interleave.
+    pub fn locked_write<T>(
+        &self,
+        write: impl FnOnce(&str) -> Result<T, PremanError>,
+    ) -> Result<T, PremanError> {
+        let _state = self.lock()?;
+        write(&self.inner.root)
+    }
+
     /// `write` applied, then its key removed from `from`, answered with the re-read view. The
     /// write goes first: a removal that fails leaves the value in both layers, never in none.
     pub fn move_variable(

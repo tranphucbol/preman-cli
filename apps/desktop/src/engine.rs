@@ -175,6 +175,30 @@ impl Engine {
             EngineCall::SqlFinish { commit, .. } => {
                 EngineResponse::ok(id, &if commit { "committed" } else { "rolled-back" })
             }
+            EngineCall::SqlConnectionPlaces { .. } => EngineResponse::ok(id, &sample::sql_connection_places()),
+            EngineCall::SqlConnectionRead { name, .. } => match sample::sql_connection(&name) {
+                Some(detail) => EngineResponse::ok(id, &detail),
+                None => EngineResponse::err(
+                    id,
+                    EngineError {
+                        message: format!("no connection named \"{name}\""),
+                        details: Vec::new(),
+                        exit_code: 1,
+                    },
+                ),
+            },
+            // The sample writes no file: a save, a copy or a delete is answered as done.
+            EngineCall::SqlConnectionSave { .. } | EngineCall::SqlConnectionDelete { .. } => {
+                EngineResponse::ok(id, &())
+            }
+            EngineCall::SqlConnectionDuplicate { name } => EngineResponse::ok(id, &format!("{name}_copy")),
+            EngineCall::SqlConnectionTest { url, .. } => EngineResponse::ok(id, &sample::sql_connection_test(&url)),
+            EngineCall::SqlConnectionUsedBy { .. } => {
+                EngineResponse::ok(id, &Vec::<protocol::connection::ConnectionUse>::new())
+            }
+            EngineCall::SqlConnectionMovePassword { name, .. } => {
+                EngineResponse::ok(id, &protocol::connection::url::password_variable(&name))
+            }
             EngineCall::Variables { environment, .. } => {
                 EngineResponse::ok(id, &sample::variables(environment.as_deref()))
             }

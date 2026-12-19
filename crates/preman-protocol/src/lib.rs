@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod cli;
+pub mod connection;
 mod dialog;
 pub mod engine;
 pub mod flow;

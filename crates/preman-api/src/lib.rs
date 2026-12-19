@@ -23,6 +23,7 @@ pub mod catalog;
 pub mod code_mock_files;
 pub mod code_mocks;
 pub mod command;
+pub mod connections;
 pub mod environments;
 pub mod flow_file;
 pub mod flow_settings;

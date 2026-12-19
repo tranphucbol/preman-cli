@@ -23,6 +23,7 @@ preman-postman.workspace = true
 preman-protobuf.workspace = true
 preman-scripts.workspace = true
 preman-sql.workspace = true
+preman-sql-url.workspace = true
 preman-tls.workspace = true
 preman-vars.workspace = true
 preman-workspace.workspace = true
@@ -33,6 +34,8 @@ prost-reflect.workspace = true
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"] }
+# One current-thread runtime per connection test, the way a run drives the SQL drivers.
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [dev-dependencies]
 preman-errors.workspace = true
