@@ -190,6 +190,7 @@ fn grpc_response(response: Option<serde_json::Value>) -> ScriptResponse {
         message: String::new(),
         duration_ms: 42,
         response,
+        messages: None,
         metadata: IndexMap::from([("content-type".to_string(), one("application/grpc"))]),
         trailers: IndexMap::from([("x-handled-by".to_string(), one("echo"))]),
     }

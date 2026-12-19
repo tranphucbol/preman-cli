@@ -1,0 +1,24 @@
+[package]
+name = "preman-grpc-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+description = "Test support only: an in-process gRPC server that answers unary and streaming calls and serves reflection, from the fixture workspace's protos. A dev-dependency, never a dependency."
+
+[dependencies]
+bytes.workspace = true
+preman-protobuf.workspace = true
+prost-reflect.workspace = true
+# The descriptor set type `tonic-reflection` takes; the version `prost-reflect` already uses.
+prost-types = "0.14"
+serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+tokio = { workspace = true, features = ["rt", "net", "macros", "sync", "time"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tonic = { workspace = true, features = ["server", "router", "codegen"] }
+# The server side of grpc.reflection v1 and v1alpha; it reads the descriptor set the fake encodes.
+tonic-reflection = { version = "0.14", default-features = false, features = ["server"] }
+
+[lints]
+workspace = true

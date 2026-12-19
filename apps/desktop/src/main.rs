@@ -370,10 +370,12 @@ fn intent(
             node_id,
             environment,
             draft,
+            interactive,
         } => {
             let mut args = protocol::RunArgs::new(node_id.clone());
             args.environment.clone_from(environment);
             args.draft.clone_from(draft);
+            args.interactive = *interactive;
             runs.start(args, sample_node(&workspace, node_id));
         }
         Intent::Cancel { run_id } => runs.cancel(run_id),
@@ -457,6 +459,18 @@ fn engine(
         EngineCall::Cancel { run_id } => {
             runs.cancel(run_id);
             return raw(&EngineResponse::ok(request.id, &serde_json::Value::Null));
+        }
+        EngineCall::StreamSend { run_id, message } => {
+            return raw(&match runs.send(run_id, message.clone()) {
+                Ok(()) => EngineResponse::ok(request.id, &serde_json::Value::Null),
+                Err(error) => EngineResponse::err(request.id, error),
+            });
+        }
+        EngineCall::StreamClose { run_id } => {
+            return raw(&match runs.close(run_id) {
+                Ok(()) => EngineResponse::ok(request.id, &serde_json::Value::Null),
+                Err(error) => EngineResponse::err(request.id, error),
+            });
         }
         EngineCall::FlowRun { args } => {
             return raw(&match flows.start(args) {

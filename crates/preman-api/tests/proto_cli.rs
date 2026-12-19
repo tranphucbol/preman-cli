@@ -210,3 +210,86 @@ fn given_a_broken_and_a_missing_proto_when_checked_then_each_failure_says_where(
         missing.message
     );
 }
+
+const ARRAY_RULE: &str = "grpc-message-array";
+
+fn write_stream_request(root: &str, name: &str, method: &str, content: &str) {
+    let text = format!(
+        "$kind: grpc-request\nname: {name}\nurl: \"{{{{grpc_url}}}}\"\nmethodPath: test.echo.StreamService.{method}\nmessage:\n  content: '{content}'\nschema:\n  source: file\n  location: ../../../src/main/proto/echo/streaming.proto\n"
+    );
+    std::fs::write(
+        collection_path(root, &["payment", &format!("{name}.request.yaml")]),
+        text,
+    )
+    .unwrap();
+}
+
+#[test]
+fn given_an_array_message_on_a_server_stream_when_linted_then_it_is_an_error() {
+    let ws = clone_ws();
+    let (_shared, shared_root) = shared_root();
+    write_stream_request(&ws.root, "Down", "Download", "[{\"text\": \"a\"}]");
+
+    let report = lint_workspace_in(&ws.root, &shared_root).unwrap();
+
+    let found = findings_of(&report, "payment/Down", &[ARRAY_RULE]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("takes one message"), "{}", found[0]);
+    assert!(report.errors >= 1);
+}
+
+#[test]
+fn given_an_array_message_on_a_client_or_bidi_stream_when_linted_then_it_is_quiet() {
+    let ws = clone_ws();
+    let (_shared, shared_root) = shared_root();
+    write_stream_request(
+        &ws.root,
+        "Up",
+        "Upload",
+        "[{\"text\": \"a\"}, {\"text\": \"b\"}]",
+    );
+    write_stream_request(
+        &ws.root,
+        "Talk",
+        "Chat",
+        "/* the lines */ [{\"text\": \"a\"}]",
+    );
+    write_stream_request(&ws.root, "Down", "Download", "{\"text\": \"a\"}");
+
+    let report = lint_workspace_in(&ws.root, &shared_root).unwrap();
+
+    for request in ["payment/Up", "payment/Talk", "payment/Down"] {
+        let found = findings_of(&report, request, &[ARRAY_RULE, METHOD_RULE]);
+        assert!(found.is_empty(), "{request}: {found:?}");
+    }
+}
+
+const REFLECTION_RULE: &str = "grpc-schema-reflection";
+
+#[test]
+fn given_source_reflection_when_linted_then_it_warns_and_the_method_is_not_checked() {
+    let ws = clone_ws();
+    let (_shared, shared_root) = shared_root();
+    let text = "$kind: grpc-request\nname: Asked\nurl: \"{{grpc_url}}\"\nmethodPath: test.echo.EchoService.Nowhere\nmessage:\n  content: '{\"text\": \"a\"}'\nschema:\n  source: reflection\n";
+    std::fs::write(
+        collection_path(&ws.root, &["payment", "Asked.request.yaml"]),
+        text,
+    )
+    .unwrap();
+
+    let report = lint_workspace_in(&ws.root, &shared_root).unwrap();
+
+    let found = findings_of(&report, "payment/Asked", &[REFLECTION_RULE]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("methodPath is not checked"),
+        "{}",
+        found[0]
+    );
+    let checked = findings_of(
+        &report,
+        "payment/Asked",
+        &[METHOD_RULE, SCHEMA_RULES[0], SCHEMA_RULES[1]],
+    );
+    assert!(checked.is_empty(), "{checked:?}");
+}

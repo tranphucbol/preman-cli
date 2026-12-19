@@ -3,7 +3,7 @@
 use preman_errors::PremanError;
 use preman_report::{RunReport, stringify, to_group_json_report, to_json_report, to_junit_report};
 
-use crate::render::outcome::{render_group_outcome, render_outcome};
+use crate::render::outcome::{render_group_outcome, render_run_outcome};
 
 const DEFAULT_REPORTER: &str = "cli";
 const REPORTER_SEPARATOR: char = ',';
@@ -34,7 +34,7 @@ impl Reporter {
 
     fn render(self, result: RunReport<'_>, verbose: bool) -> String {
         match (self, result) {
-            (Reporter::Cli, RunReport::Single(outcome)) => render_outcome(outcome, verbose),
+            (Reporter::Cli, RunReport::Single(outcome)) => render_run_outcome(outcome, verbose),
             (Reporter::Cli, RunReport::Group(group)) => render_group_outcome(group, verbose),
             (Reporter::Json, RunReport::Single(outcome)) => {
                 stringify(&to_json_report(outcome), JSON_INDENT)

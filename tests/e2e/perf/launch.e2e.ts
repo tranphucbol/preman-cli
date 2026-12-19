@@ -57,11 +57,11 @@ const MEASURES_MEMORY = process.platform !== "win32";
 /**
  * The page the app embeds, wasm first: it is what the webview compiles before anything shows.
  * 5 MiB sits 8.7% over the wasm with the code mock pane, 4,822,183 B through `wasm-opt`, and
- * 5.75 MiB 4.5% over the whole page, 5,768,606 B: the first quarter MiB at least 4% over each
- * when it was drawn (decisions 106, 111, 121, 125 and 127).
+ * 6.25 MiB 8.1% over the whole page with gRPC streams, 6,060,490 B: the first quarter MiB at
+ * least 4% over each when it was drawn (decisions 106, 111, 121, 125, 127 and 130).
  */
 const WASM_BUDGET_BYTES = 5_242_880;
-const PAGE_BUDGET_BYTES = 6_029_312;
+const PAGE_BUDGET_BYTES = 6_553_600;
 
 interface Started {
   launched: Launched;

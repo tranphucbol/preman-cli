@@ -5,13 +5,24 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use crate::wire::{KafkaTopic, RunEvent};
 use indexmap::IndexMap;
+use preman_api::protos::{
+    MessageShape, MessageTemplate, ProtoMethod, reflected_methods, reflected_shape,
+    reflected_skeleton,
+};
 use preman_api::select::{FAIL_ON_AMBIGUITY, SelectionPort};
 use preman_api::selection::{
     CLI_CERT_LABEL, CONFIG_CERT_LABEL, EnvironmentChoice, NO_ENVIRONMENT_WARNING,
     select_environment, select_target,
 };
 use preman_errors::{Exit, PremanError};
+use preman_grpc::client::{SharedChannels, StreamDeadline};
+use preman_grpc::engine::GrpcEngine;
+use preman_grpc::reflection::{ReflectError, ReflectOptions, ReflectionCache};
+use preman_grpc::schema::split_method_path;
+use preman_grpc::target::GrpcTarget;
+use preman_http::headers::KeyValue;
 use preman_http::transport::AbortSignal;
+use preman_protobuf::Schema;
 use preman_tls::certs::{TlsCertInput, TlsCertLayer, TlsCertOptions, resolve_tls_certs};
 use preman_workspace::collections::{RunTarget, entry_at, list_requests};
 use preman_workspace::discover::{Workspace, load_preman_config, require_workspace};
@@ -24,6 +35,7 @@ use serde_json::Value;
 use crate::bodies::BodyStore;
 use crate::emit::wire_exit;
 use crate::events::RunEventSink;
+use crate::grpc_stream::StreamPort;
 use crate::outcome::{GroupRunOutcome, RunOutcome};
 use crate::runner::{
     GroupRun, Machine, RequestRun, RunOptions, SINGLE, Warm, collection_variables, new_store,
@@ -67,6 +79,9 @@ pub struct RunSelectionArgs {
     /// `--import-path`: searched for imports before the derived roots. Relative to
     /// `cert_base_dir`.
     pub import_paths: Vec<String>,
+    /// `--reflect`: ask each gRPC call's server for its schema instead of reading the request's.
+    /// Nothing is written back (decision 18 of plan 037; record 006).
+    pub reflect: bool,
     /// Stop a collection run at the first request that does not fully succeed.
     pub bail: bool,
     pub working_dir: Option<String>,
@@ -75,6 +90,8 @@ pub struct RunSelectionArgs {
     pub safe_eval: bool,
     /// Run this document instead of the request's file, which is neither read nor written.
     pub draft: Option<RunDraft>,
+    /// What `timeout_ms` bounds on a streaming gRPC call (decision 8 of plan 037).
+    pub stream_deadline: StreamDeadline,
 }
 
 /// A request's document held outside its file: an agent's draft the app keeps until the user
@@ -98,6 +115,12 @@ pub struct RunPorts<'a> {
     pub bodies: Option<Arc<Mutex<BodyStore>>>,
     /// Stops the run (decision 051): a window passes the signal of the run it is showing.
     pub signal: Option<AbortSignal>,
+    /// Keeps a client or bidi stream open for messages sent by hand: the window's Send passes
+    /// one, and nothing else does (decision 13).
+    pub streams: Option<Arc<dyn StreamPort>>,
+    /// Where reflected schemas are kept beyond the run: the window's engine keeps one per process
+    /// (decision 19). Without it each run asks the server afresh.
+    pub reflections: Option<Arc<ReflectionCache>>,
 }
 
 /// `RunSelectionResult`.
@@ -184,6 +207,7 @@ struct Prepared {
     tls: Option<bool>,
     tls_certs: Arc<TlsCertOptions>,
     timeout_ms: u64,
+    stream_deadline: StreamDeadline,
     script_timeout_ms: u64,
     safe_eval: bool,
     prefer_descriptor: bool,
@@ -192,6 +216,8 @@ struct Prepared {
     sink: Option<Arc<dyn RunEventSink>>,
     bodies: Option<Arc<Mutex<BodyStore>>>,
     signal: Option<AbortSignal>,
+    streams: Option<Arc<dyn StreamPort>>,
+    reflections: Option<Arc<ReflectionCache>>,
     target: RunTarget,
     rows: Vec<IndexMap<String, String>>,
     iteration_count: Option<u32>,
@@ -215,6 +241,7 @@ impl Prepared {
             tls_certs: Arc::clone(&self.tls_certs),
             files: &self.files,
             timeout_ms: self.timeout_ms,
+            stream_deadline: self.stream_deadline,
             script_timeout_ms: self.script_timeout_ms,
             safe_eval: self.safe_eval,
             prefer_descriptor: self.prefer_descriptor,
@@ -224,6 +251,7 @@ impl Prepared {
             bodies: self.bodies.clone(),
             signal: self.signal.clone(),
             draft: self.draft.as_ref(),
+            streams: self.streams.clone(),
         }
     }
 }
@@ -236,6 +264,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         args.proto.as_deref(),
         &args.import_paths,
         args.prefer_descriptor,
+        args.reflect,
         &args.cert_base_dir,
     )?;
     let ws = require_workspace(&args.dir)?;
@@ -315,6 +344,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         tls: args.tls,
         tls_certs: Arc::new(tls_certs),
         timeout_ms: args.timeout_ms,
+        stream_deadline: args.stream_deadline,
         script_timeout_ms: args.script_timeout_ms,
         prefer_descriptor: args.prefer_descriptor,
         schema_override,
@@ -322,6 +352,8 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         sink: ports.sink,
         bodies: ports.bodies,
         signal: ports.signal,
+        streams: ports.streams,
+        reflections: ports.reflections,
         target,
         rows,
         iteration_count: args.iteration_count,
@@ -418,7 +450,8 @@ pub fn run_selection(
 ) -> Result<RunSelectionResult, PremanError> {
     let prepared = prepare(args, ports)?;
     on_run_thread(|| {
-        let mut machine = Machine::new(Arc::clone(&prepared.tls_certs), prepared.signal.clone());
+        let mut machine = Machine::new(Arc::clone(&prepared.tls_certs), prepared.signal.clone())
+            .map(|machine| machine.reflecting(prepared.reflections.as_ref()));
         execute(&prepared, machine.as_mut().map_err(|error| error.clone()))
     })
 }
@@ -454,6 +487,149 @@ pub fn kafka_topics(
         )));
     }
     crate::kafka::list_topics(&options, entry, &parsed.request, &store)
+}
+
+/// What a gRPC request's server reflects, for the window's method picker: where it was asked,
+/// and the methods of every service it serves, or why it did not answer.
+#[derive(Debug)]
+pub struct ServerReflection {
+    pub authority: String,
+    pub methods: Result<Vec<ProtoMethod>, PremanError>,
+}
+
+/// A reflection question for the request `args` selects, settled before anything is asked.
+struct ReflectionAsk {
+    target: GrpcTarget,
+    metadata: Vec<KeyValue>,
+    method_path: String,
+    timeout_ms: u64,
+    tls_certs: Arc<TlsCertOptions>,
+    signal: Option<AbortSignal>,
+    engine: GrpcEngine,
+}
+
+impl ReflectionAsk {
+    fn new(
+        args: &RunSelectionArgs,
+        reflections: &Arc<ReflectionCache>,
+        signal: Option<AbortSignal>,
+    ) -> Result<Self, PremanError> {
+        let prepared = prepare(
+            args,
+            RunPorts {
+                signal,
+                ..RunPorts::default()
+            },
+        )?;
+        let RunTarget::Request(entry) = &prepared.target else {
+            return Err(PremanError::new(
+                "select one gRPC request to ask its server",
+            ));
+        };
+        let options = prepared.options();
+        let store = new_store(&options, collection_variables(entry), &IndexMap::new());
+        let parsed = match options.draft {
+            Some(document) => parse_request_document(document, entry),
+            None => parse_request_file(entry),
+        }?;
+        if parsed.protocol != Protocol::Grpc {
+            return Err(PremanError::new(format!(
+                "\"{}\" is not a gRPC request",
+                entry.name
+            )));
+        }
+        let (target, metadata, method_path) =
+            crate::grpc::reflection_target(&options, entry, &parsed.request, &store)?;
+        Ok(Self {
+            target,
+            metadata,
+            method_path,
+            timeout_ms: prepared.timeout_ms,
+            tls_certs: Arc::clone(&prepared.tls_certs),
+            signal: prepared.signal.clone(),
+            engine: GrpcEngine::new(Arc::new(SharedChannels::default()))
+                .with_reflections(Arc::clone(reflections)),
+        })
+    }
+
+    fn options(&self) -> ReflectOptions<'_> {
+        ReflectOptions {
+            authority: &self.target.authority,
+            tls: self.target.tls,
+            metadata: &self.metadata,
+            timeout_ms: self.timeout_ms,
+            tls_certs: &self.tls_certs,
+            signal: self.signal.as_ref(),
+        }
+    }
+
+    /// The reflected schema of the request's own service.
+    fn schema(&self) -> Result<Schema, PremanError> {
+        let (service, _) = split_method_path(&self.method_path)?;
+        let schema = reflection_runtime()?
+            .block_on(self.engine.reflect(self.options(), &service))
+            .map_err(PremanError::from)?;
+        Ok(Schema::clone(&schema))
+    }
+}
+
+fn reflection_runtime() -> Result<tokio::runtime::Runtime, PremanError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| PremanError::new(format!("the reflection could not start: {e}")))
+}
+
+/// Every method the selected gRPC request's server reflects, asked with the request's target,
+/// metadata and auth as Send resolves them (no script runs) and kept in `reflections`. `fresh`
+/// forgets what that server answered before, so it is asked again. An error is the request's
+/// own; the server's failure is in [`ServerReflection::methods`].
+pub fn reflect_methods(
+    args: &RunSelectionArgs,
+    reflections: &Arc<ReflectionCache>,
+    fresh: bool,
+    signal: Option<AbortSignal>,
+) -> Result<ServerReflection, PremanError> {
+    let ask = ReflectionAsk::new(args, reflections, signal)?;
+    if fresh {
+        ask.engine.forget_reflection(&ask.target.authority);
+    }
+    let methods = reflection_runtime()?
+        .block_on(async {
+            let services = ask.engine.served(ask.options()).await?;
+            let mut methods = Vec::new();
+            for service in services.iter() {
+                let schema = ask.engine.reflect(ask.options(), service).await?;
+                methods.extend(reflected_methods(&schema, service));
+            }
+            Ok::<_, ReflectError>(methods)
+        })
+        .map_err(PremanError::from);
+    Ok(ServerReflection {
+        authority: ask.target.authority,
+        methods,
+    })
+}
+
+/// The input message of the selected request's method, from the schema its server reflects.
+pub fn reflected_message_shape(
+    args: &RunSelectionArgs,
+    reflections: &Arc<ReflectionCache>,
+    signal: Option<AbortSignal>,
+) -> Result<MessageShape, PremanError> {
+    let ask = ReflectionAsk::new(args, reflections, signal)?;
+    reflected_shape(ask.schema()?, &ask.method_path)
+}
+
+/// The selected request's message template, from the schema its server reflects.
+pub fn reflected_message_skeleton<S: AsRef<str>>(
+    args: &RunSelectionArgs,
+    reflections: &Arc<ReflectionCache>,
+    tokens: &[S],
+    signal: Option<AbortSignal>,
+) -> Result<MessageTemplate, PremanError> {
+    let ask = ReflectionAsk::new(args, reflections, signal)?;
+    reflected_skeleton(ask.schema()?, &ask.method_path, tokens)
 }
 
 /// A job for a warm thread: it is handed what the last run left, and leaves the same for the next.
@@ -555,7 +731,8 @@ fn execute_warm(
         warm,
         Arc::clone(&prepared.tls_certs),
         prepared.signal.clone(),
-    );
+    )
+    .reflecting(prepared.reflections.as_ref());
     let result = execute(prepared, Ok(&mut machine));
     *slot = Some(machine.into_warm());
     result

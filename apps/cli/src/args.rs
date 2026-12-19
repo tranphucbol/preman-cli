@@ -75,6 +75,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     flag("descriptor", None),
     text("proto", None),
     many("import-path", None),
+    flag("reflect", None),
     flag("bail", None),
     many("reporter", Some('r')),
     text("reporter-json-export", None),

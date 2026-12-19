@@ -23,11 +23,25 @@ const MISSING_SCHEMA_HINT: &str =
     "correct the path, or run `preman protos` to see which links are missing";
 const NODE_BUFFER_ERROR: &str = "The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received";
 
+/// The `schema.source` a request names to read its schema from the server. Preman's spelling
+/// until Postman's is known: Postman writes `file` and `api` there.
+pub const REFLECTION_SOURCE: &str = "reflection";
+
+/// Whether a request's `schema` block asks for server reflection.
+pub fn is_reflection_schema(schema: Option<&preman_yaml::Value>) -> bool {
+    schema
+        .and_then(|schema| schema.get("source"))
+        .and_then(preman_yaml::Value::as_str)
+        == Some(REFLECTION_SOURCE)
+}
+
 /// `SchemaSource`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchemaSource {
     ProtoFile,
     Descriptor,
+    /// Asked of the server when the call runs, and never written to a file.
+    Reflection,
 }
 
 impl SchemaSource {
@@ -35,6 +49,7 @@ impl SchemaSource {
         match self {
             Self::ProtoFile => "proto-file",
             Self::Descriptor => "descriptor",
+            Self::Reflection => "reflection",
         }
     }
 }
@@ -285,16 +300,6 @@ pub fn resolve_method(options: &ResolveMethodOptions<'_>) -> Result<ResolvedMeth
         warnings,
     } = resolve_schema(options)?;
     let definition = find_method(&schema, &service_name, &method_name)?;
-    if definition.request_stream || definition.response_stream {
-        return Err(PremanError::new(format!(
-            "{} is a streaming method, which preman does not support yet",
-            options.method_path
-        ))
-        .with_details([format!(
-            "requestStream={} responseStream={}",
-            definition.request_stream, definition.response_stream
-        )]));
-    }
     Ok(ResolvedMethod {
         service_name,
         method_name,
@@ -302,6 +307,23 @@ pub fn resolve_method(options: &ResolveMethodOptions<'_>) -> Result<ResolvedMeth
         proto_path,
         source,
         warnings,
+    })
+}
+
+/// [`resolve_method`] over a schema the server answered with (`crate::reflection`).
+pub fn resolve_reflected_method(
+    schema: &Schema,
+    method_path: &str,
+) -> Result<ResolvedMethod, PremanError> {
+    let (service_name, method_name) = split_method_path(method_path)?;
+    let definition = find_method(schema, &service_name, &method_name)?;
+    Ok(ResolvedMethod {
+        service_name,
+        method_name,
+        definition,
+        proto_path: None,
+        source: SchemaSource::Reflection,
+        warnings: Vec::new(),
     })
 }
 

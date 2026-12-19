@@ -747,10 +747,10 @@ describe("protos, the command and the runner in a real workspace", () => {
         timeout: PLAN_TIMEOUT_MS,
         timeoutMsg: "the found protos' methods never arrived",
       });
-      // Found, not declared: each file's heading says so, and streaming methods are marked.
+      // Found, not declared: each file's heading says so, and streaming methods carry their kind.
       expect((await groupHeadings()).every((heading) => heading.endsWith("· not declared"))).toBe(true);
       await expect($(`#method-picker-rows [data-id$="#${STREAM_METHOD}"]`)).toHaveText(
-        expect.stringContaining("streaming, not supported"),
+        expect.stringContaining("bidi stream"),
       );
       await expect($("#method-picker")).not.toHaveText(expect.stringContaining("Nothing matches."));
 

@@ -10,8 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::wire::RunEvent;
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
-use preman_grpc::client::SharedChannels;
+use preman_grpc::client::{SharedChannels, StreamDeadline};
 use preman_grpc::engine::GrpcEngine;
+use preman_grpc::reflection::ReflectionCache;
 use preman_http::cookies::CookieJar;
 use preman_http::engine::HttpEngine;
 use preman_http::invoke::ConnectionPool;
@@ -38,6 +39,7 @@ use crate::bodies::BodyStore;
 use crate::emit::{request_events, wire_exit};
 use crate::events::RunEventSink;
 use crate::faker::SharedFaker;
+use crate::grpc_stream::StreamPort;
 use crate::outcome::{
     BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, ItemStatus, RunOutcome, aggregate_exit,
     aggregate_tests,
@@ -69,6 +71,8 @@ pub struct RunOptions<'a> {
     pub tls_certs: Arc<TlsCertOptions>,
     pub files: &'a FileReader,
     pub timeout_ms: u64,
+    /// Whether `timeout_ms` bounds a whole gRPC stream or only the wait for its headers.
+    pub stream_deadline: StreamDeadline,
     /// Wall-clock budget for each pre-request or post-response script.
     pub script_timeout_ms: u64,
     /// Expose `eval` to scripts so they can rehydrate a shared library.
@@ -86,6 +90,8 @@ pub struct RunOptions<'a> {
     pub signal: Option<AbortSignal>,
     /// The document a single-request run sends in place of the request's file.
     pub draft: Option<&'a Yaml>,
+    /// Set, a client or bidi stream stays open for messages sent by hand (decision 13).
+    pub streams: Option<Arc<dyn StreamPort>>,
 }
 
 /// What a run owns for as long as it runs: the sandbox its scripts share (so a library one
@@ -180,6 +186,15 @@ impl Machine {
             started_ms: now_ms(),
             spill: None,
         }
+    }
+
+    /// Keeps reflected schemas in `reflections`, which outlives the run, rather than in the run's
+    /// own cache (decision 19 of plan 037).
+    pub(crate) fn reflecting(mut self, reflections: Option<&Arc<ReflectionCache>>) -> Self {
+        if let Some(reflections) = reflections {
+            self.grpc = self.grpc.with_reflections(Arc::clone(reflections));
+        }
+        self
     }
 
     /// What the next run on this thread may keep.

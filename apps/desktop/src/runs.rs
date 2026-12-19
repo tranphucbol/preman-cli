@@ -11,10 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use preman_runner::{AbortSignal, BodyStore, RunEventSink};
+use preman_api::PremanError;
+use preman_runner::{AbortSignal, BodyStore, RunEventSink, StreamMessage, StreamPort};
 use protocol::run::{FailureStage, ResponseFailure};
 use protocol::{CatalogNode, CatalogNodeKind, EngineError, EnginePush, RunArgs, RunEvent, SseFrame};
+use tokio::sync::mpsc::UnboundedSender;
 
+use crate::live::engine_error;
 use crate::workspace::lock;
 
 const RUN_ID_PREFIX: &str = "run-";
@@ -25,6 +28,8 @@ pub const FRAME_BATCH_MAX: usize = 500;
 /// A run that failed before it started holds the one request asked for.
 const UNSTARTED_TOTAL: u64 = 1;
 const FIRST_ITERATION: u64 = 0;
+/// How long a message sent by hand waits for its run to open the stream.
+const STREAM_OPEN_WAIT: Duration = Duration::from_secs(10);
 
 /// Runs a selection. Everything it reports goes through `run`; it returns the run's warnings, or
 /// the error that ended it — which the shell reports as `run-done`'s error, after synthesising the
@@ -57,6 +62,11 @@ struct Gate {
 struct State {
     run_id: String,
     gate: Mutex<Gate>,
+    /// The open stream of an interactive run, from when the runner opens it until End streaming,
+    /// a cancel, or the run's end.
+    inbox: Mutex<Inbox>,
+    /// Woken when `inbox` leaves `Waiting`.
+    inbox_moved: Condvar,
     /// What a cancel aborts: a real run's in-flight request, its waits and its scripts.
     signal: AbortSignal,
     wake: Condvar,
@@ -217,6 +227,41 @@ impl RunEventSink for Sink {
     }
 }
 
+/// An interactive run's stream as a send finds it. A send can follow the click on Send by less
+/// than it takes the runner to resolve the method, so it waits out `Waiting`.
+enum Inbox {
+    Waiting,
+    Open(UnboundedSender<StreamMessage>),
+    Closed,
+}
+
+impl State {
+    /// No more messages: End streaming, a cancel or the run's end. Dropping an open inbox
+    /// half-closes the stream.
+    fn close_inbox(&self) -> bool {
+        let was_open = matches!(
+            std::mem::replace(&mut *lock(&self.inbox), Inbox::Closed),
+            Inbox::Open(_)
+        );
+        self.inbox_moved.notify_all();
+        was_open
+    }
+}
+
+/// Where the runner hands an interactive run's open stream: beside the run's cancel signal.
+struct Port(Arc<State>);
+
+impl StreamPort for Port {
+    fn opened(&self, inbox: UnboundedSender<StreamMessage>) {
+        let mut held = lock(&self.0.inbox);
+        // Ended before the stream opened: the sender is dropped here, which half-closes it.
+        if matches!(*held, Inbox::Waiting) {
+            *held = Inbox::Open(inbox);
+        }
+        self.0.inbox_moved.notify_all();
+    }
+}
+
 /// What a [`Runner`] gets for one run: its arguments, and the one way to say anything.
 pub struct Run {
     args: RunArgs,
@@ -257,6 +302,13 @@ impl Run {
     /// Aborted by [`Runs::cancel`].
     pub fn signal(&self) -> AbortSignal {
         self.state.signal.clone()
+    }
+
+    /// Where a client or bidi stream stays open for [`Runs::send`], when the page asked for it.
+    pub fn streams(&self) -> Option<Arc<dyn StreamPort>> {
+        self.args
+            .interactive
+            .then(|| Arc::new(Port(Arc::clone(&self.state))) as Arc<dyn StreamPort>)
     }
 
     #[cfg(test)]
@@ -302,6 +354,12 @@ impl Runs {
         let state = Arc::new(State {
             run_id: run_id.clone(),
             gate: Mutex::new(Gate::default()),
+            inbox: Mutex::new(if args.interactive {
+                Inbox::Waiting
+            } else {
+                Inbox::Closed
+            }),
+            inbox_moved: Condvar::new(),
             signal: AbortSignal::new(),
             wake: Condvar::new(),
             post: Arc::clone(&self.post),
@@ -316,6 +374,7 @@ impl Runs {
                 bodies: Arc::clone(&runs.bodies),
             };
             let result = runs.runner.run(&run);
+            state.close_inbox();
             state.finish(run.node.as_ref(), &run.args.node_id, result);
             lock(&runs.active).remove(&state.run_id);
         });
@@ -335,6 +394,7 @@ impl Runs {
         gate.cancelled = true;
         gate.pending = None;
         gate.generation += 1;
+        state.close_inbox();
         state.signal.abort();
         (state.post)(EnginePush::RunDone {
             run_id: run_id.to_owned(),
@@ -344,6 +404,54 @@ impl Runs {
         });
         state.wake.notify_all();
     }
+}
+
+impl Runs {
+    /// Sends `message` into `run_id`'s open stream and waits for the runner to check and queue
+    /// it: a message that does not parse or encode fails here and the stream stays open.
+    pub fn send(&self, run_id: &str, message: String) -> Result<(), EngineError> {
+        let (done, answer) = std::sync::mpsc::channel();
+        let sent = self
+            .inbox(run_id)
+            .is_some_and(|inbox| inbox.send(StreamMessage { text: message, done }).is_ok());
+        if !sent {
+            return Err(no_open_stream(run_id));
+        }
+        // The stream ended before it read the message: the sender went with it.
+        match answer.recv() {
+            Ok(result) => result.map_err(engine_error),
+            Err(_) => Err(no_open_stream(run_id)),
+        }
+    }
+
+    /// Half-closes `run_id`'s open stream: what is queued still goes, then the request ends.
+    pub fn close(&self, run_id: &str) -> Result<(), EngineError> {
+        let state = lock(&self.active).get(run_id).cloned();
+        if state.is_some_and(|state| state.close_inbox()) {
+            Ok(())
+        } else {
+            Err(no_open_stream(run_id))
+        }
+    }
+
+    /// `run_id`'s open inbox, once the runner opened it.
+    fn inbox(&self, run_id: &str) -> Option<UnboundedSender<StreamMessage>> {
+        let state = lock(&self.active).get(run_id).cloned()?;
+        let (inbox, _) = state
+            .inbox_moved
+            .wait_timeout_while(lock(&state.inbox), STREAM_OPEN_WAIT, |inbox| {
+                matches!(inbox, Inbox::Waiting)
+            })
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &*inbox {
+            Inbox::Open(sender) if !sender.is_closed() => Some(sender.clone()),
+            _ => None,
+        }
+    }
+}
+
+fn no_open_stream(run_id: &str) -> EngineError {
+    engine_error(PremanError::new(format!("run {run_id} has no open stream")))
 }
 
 #[cfg(test)]
@@ -583,5 +691,61 @@ mod tests {
             "done:cancelled"
         );
         assert!(receiver.recv_timeout(Duration::from_millis(300)).is_err());
+    }
+
+    /// A runner that opens the stream it is given and keeps every message but `bad` until the
+    /// window lets go; what it kept comes back as the run's warnings.
+    fn echo_inbox(run: &Run) -> Result<Vec<String>, EngineError> {
+        let Some(port) = run.streams() else {
+            return Ok(Vec::new());
+        };
+        let (inbox, mut typed) = tokio::sync::mpsc::unbounded_channel();
+        port.opened(inbox);
+        let mut kept = Vec::new();
+        while let Some(message) = typed.blocking_recv() {
+            let answer = if message.text == "bad" {
+                Err(PremanError::new("bad message"))
+            } else {
+                kept.push(message.text);
+                Ok(())
+            };
+            let _ = message.done.send(answer);
+        }
+        Ok(kept)
+    }
+
+    #[test]
+    fn given_an_interactive_run_when_messages_are_sent_and_it_is_closed_then_each_was_checked() {
+        let (runs, receiver) = runs(echo_inbox);
+        let mut args = RunArgs::new("a");
+        args.interactive = true;
+        let run_id = runs.start(args, None);
+
+        assert_eq!(runs.send(&run_id, "one".to_owned()), Ok(()));
+        let refused = runs.send(&run_id, "bad".to_owned()).unwrap_err();
+        assert_eq!(refused.message, "bad message");
+        assert_eq!(runs.send(&run_id, "two".to_owned()), Ok(()));
+        assert_eq!(runs.close(&run_id), Ok(()));
+
+        let seen = until_done(&receiver);
+        assert!(
+            matches!(seen.last(), Some(EnginePush::RunDone { warnings, .. }) if *warnings == ["one", "two"]),
+            "{seen:?}"
+        );
+        let gone = format!("run {run_id} has no open stream");
+        assert_eq!(runs.send(&run_id, "three".to_owned()).unwrap_err().message, gone);
+        assert_eq!(runs.close(&run_id).unwrap_err().message, gone);
+    }
+
+    #[test]
+    fn given_a_run_not_sent_from_the_editor_when_a_message_is_sent_then_it_has_no_open_stream() {
+        let (runs, receiver) = runs(|run| {
+            assert!(run.streams().is_none());
+            Ok(Vec::new())
+        });
+        let run_id = runs.start(RunArgs::new("a"), None);
+        let refused = runs.send(&run_id, "one".to_owned()).unwrap_err();
+        assert_eq!(refused.message, format!("run {run_id} has no open stream"));
+        until_done(&receiver);
     }
 }

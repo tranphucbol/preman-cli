@@ -20,6 +20,8 @@ mod faker;
 #[cfg(feature = "engine")]
 mod grpc;
 #[cfg(feature = "engine")]
+mod grpc_stream;
+#[cfg(feature = "engine")]
 mod http;
 #[cfg(feature = "engine")]
 mod kafka;
@@ -44,19 +46,26 @@ pub use events::{RunEvent, RunEventSink};
 #[cfg(feature = "engine")]
 pub use faker::SharedFaker;
 #[cfg(feature = "engine")]
+pub use grpc_stream::{StreamMessage, StreamPort};
+#[cfg(feature = "engine")]
 pub use outcome::{
-    BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome,
-    ItemStatus, RunOutcome, RunReport,
+    BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcCallHeading, GrpcRunOutcome,
+    GrpcStreamOutcome, HttpRunOutcome, ItemStatus, RunOutcome, RunReport,
 };
 #[cfg(feature = "engine")]
 pub use preman_api::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};
 #[cfg(feature = "engine")]
 pub use preman_api::selection::EnvironmentChoice;
 #[cfg(feature = "engine")]
+pub use preman_grpc::client::StreamDeadline;
+#[cfg(feature = "engine")]
+pub use preman_grpc::reflection::ReflectionCache;
+#[cfg(feature = "engine")]
 pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]
 pub use run::{
-    RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, kafka_topics,
+    RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, ServerReflection,
+    kafka_topics, reflect_methods, reflected_message_shape, reflected_message_skeleton,
     run_selection,
 };
 #[cfg(feature = "engine")]

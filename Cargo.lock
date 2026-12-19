@@ -4883,6 +4883,7 @@ dependencies = [
  "preman-errors",
  "preman-flow",
  "preman-grpc",
+ "preman-grpc-fake",
  "preman-history",
  "preman-http",
  "preman-kafka-fake",
@@ -4979,6 +4980,7 @@ dependencies = [
  "preman-api",
  "preman-appearance",
  "preman-flow",
+ "preman-grpc-fake",
  "preman-history",
  "preman-mock",
  "preman-mock-js",
@@ -5062,6 +5064,7 @@ dependencies = [
  "preman-auth",
  "preman-errors",
  "preman-golden",
+ "preman-grpc-fake",
  "preman-http",
  "preman-json",
  "preman-protobuf",
@@ -5070,6 +5073,8 @@ dependencies = [
  "preman-vars",
  "preman-workspace",
  "preman-yaml",
+ "prost",
+ "prost-reflect",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -5079,6 +5084,21 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "url",
+]
+
+[[package]]
+name = "preman-grpc-fake"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "preman-protobuf",
+ "prost-reflect",
+ "prost-types",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-reflection",
 ]
 
 [[package]]
@@ -5290,6 +5310,7 @@ dependencies = [
  "preman-data",
  "preman-errors",
  "preman-grpc",
+ "preman-grpc-fake",
  "preman-http",
  "preman-kafka",
  "preman-kafka-fake",
@@ -7940,6 +7961,31 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "tonic-prost"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eba464054e2226f182a34489b8b079bf4c6e3e7ab5fd7fc30e024f24aa92a484"
+dependencies = [
+ "bytes",
+ "prost",
+ "tonic",
+]
+
+[[package]]
+name = "tonic-reflection"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7eb4700e220803efd45baf3babaa1958c79adc9e0fe6fbd4422f9188d1e57d26"
+dependencies = [
+ "prost",
+ "prost-types",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
 ]
 
 [[package]]

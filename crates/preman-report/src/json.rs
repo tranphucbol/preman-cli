@@ -142,10 +142,21 @@ fn grpc_fields(outcome: &GrpcRunOutcome, out: &mut Map<String, Value>) {
         json!({ "code": js_number(invoke.code), "name": invoke.code_name, "message": invoke.message }),
     );
     out.insert("durationMs".into(), duration(invoke.duration_ms));
-    out.insert(
-        "response".into(),
-        invoke.response.clone().unwrap_or(Value::Null),
-    );
+    match &outcome.stream {
+        // A stream has no one response: its messages, and how many went each way (plan 037).
+        Some(stream) => {
+            out.insert("messages".into(), Value::Array(stream.kept.clone()));
+            out.insert("sent".into(), stream.sent.into());
+            out.insert("received".into(), stream.received.into());
+            out.insert("leftOut".into(), stream.left_out.into());
+        }
+        None => {
+            out.insert(
+                "response".into(),
+                invoke.response.clone().unwrap_or(Value::Null),
+            );
+        }
+    }
     out.insert("responseMetadata".into(), string_map(&invoke.metadata));
     out.insert("trailers".into(), string_map(&invoke.trailers));
     out.insert(

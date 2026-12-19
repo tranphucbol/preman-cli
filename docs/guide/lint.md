@@ -29,6 +29,8 @@ For a gRPC request, lint checks the proto it is sent with, and the protos the wo
 | Rule                              | Level | When                                                                                        |
 | --------------------------------- | ----- | ------------------------------------------------------------------------------------------- |
 | `grpc-method-unknown`             | error | the `.proto` its `schema.location` names compiles and does not define its `methodPath`      |
+| `grpc-message-array`              | error | `message.content` is a JSON array and the method takes one message, not a client stream     |
+| `grpc-schema-reflection`          | warn  | `schema.source` is `reflection`: the server is asked at run time, so nothing is checked     |
 | `grpc-schema-undeclared`          | warn  | `.postman/resources.yaml` does not declare that `.proto`, so the method picker misses it    |
 | `grpc-schema-linked-in-workspace` | warn  | `schema.location` reaches a `.proto` in this workspace's own checkout through a shared link |
 | `spec-linked-in-workspace`        | warn  | a declaration in `.postman/resources.yaml` reaches one the same way                         |

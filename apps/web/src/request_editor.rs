@@ -9,8 +9,8 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use futures_util::FutureExt;
 use protocol::{
-    CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin, SpecHealth,
-    TextKind,
+    CatalogNode, DialogAsk, EngineCall, FieldEdit, MessageShape, MethodChoices, PathStep, ProtoOrigin, RunArgs,
+    SchemaDescription, SchemaFailure, SpecHealth, TextKind,
 };
 use serde_json::Value;
 
@@ -39,21 +39,25 @@ use crate::model::command::{HIDE_LABEL, command_title, draft_of, format_for};
 use crate::model::format::format_json_template;
 use crate::model::kafka::{HEADERS as KAFKA_HEADERS_FIELD, message_base};
 use crate::model::palette::{
-    PaletteItem, PaletteKind, PickerNotice, RowAction, method_choice_id, method_items, picker_notice, proto_failure,
+    FAILED_GROUP, PaletteItem, PaletteKind, PickerNotice, RowAction, method_choice_id, method_items, picker_notice,
+    proto_failure,
+};
+use crate::model::reflection::{
+    ASK_AGAIN_ID, CHOOSE_PROTO_ID, Reflected, reflected_items, reflection_failure, request_streams,
 };
 use crate::model::request::{
     BodyType, HTTP_METHODS, Pair, PairList, ScriptSlot, edit, edit_grpc_authority, edit_grpc_tls, edit_pair_added,
     edit_pair_enabled, edit_pair_key, edit_pair_removed, edit_pair_value, edit_script, field, form_field,
     has_descriptor, is_grpc, is_json_body, is_kafka, is_kafka_consumer, is_text_form, lacks_method, read_body_type,
     read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase, script_types, steps,
-    value_at,
+    uses_reflection, value_at,
 };
 use crate::model::suggest::ScriptContext;
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
 use crate::open_file::open_file;
 use crate::pair_preview::ParamsPreview;
 use crate::palette::{PaletteDialog, PaletteIds};
-use crate::proto_chip::ProtoChip;
+use crate::proto_chip::{ProtoChip, Reflection, ask_reflection, choose_proto, reflected_for};
 use crate::proto_failure::ProtoFailureView;
 use crate::session::{Ask, Failure, FailureSource, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
@@ -160,6 +164,7 @@ const COPY_MESSAGE_LABEL: &str = "Copy message";
 const MESSAGE_HINT: &str = "The request message, as JSON. {{tokens}} interpolate before the call.";
 const GENERATE_LABEL: &str = "Generate example";
 const METHOD_PATH_HINT: &str = "Set a method path first. The example comes from its proto.";
+const STREAM_MESSAGE_HINT: &str = "An array sends each item as a message.";
 const REPLACE_MESSAGE_WARNING: &str = "The example is generated from the proto, so whatever is in the message now is replaced. Nothing is written to disk until you save.";
 const FILE_PLACEHOLDER: &str = "upload/receipt.txt";
 const SECTION_LABEL: &str = "shrink-0 border-y border-line bg-panel px-gutter py-1 font-mono text-2xs text-ink-dim";
@@ -644,6 +649,9 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     let mut clicked = use_signal(|| None::<ClickedToken>);
     // Held here, so the proto chip and "Pick a method first" open the same picker.
     let mut picking = use_signal(|| false);
+    // Held here too, so the chip's dot and the picker's list are one answer from the server.
+    let reflection = use_signal(|| None::<Reflected>);
+    let reflects = uses_reflection(&data);
     let asked_for_method =
         grpc && lacks_method(&data) && session.pick_method.read().as_deref() == Some(node_id.as_str());
 
@@ -697,7 +705,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
             }
             if grpc {
                 div { class: "flex min-w-0 flex-1 items-center gap-1",
-                    ProtoChip { node_id: node_id.clone(), data: data.clone(), picking }
+                    ProtoChip { node_id: node_id.clone(), data: data.clone(), picking, reflection }
                     div { class: "min-w-0 flex-1",
                         Field {
                             id: "request-method-path",
@@ -714,7 +722,13 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                             },
                         }
                     }
-                    MethodPicker { node_id: node_id.clone(), open: picking }
+                    MethodPicker {
+                        node_id: node_id.clone(),
+                        method_path: read_text(&data, field::METHOD_PATH),
+                        open: picking,
+                        reflects,
+                        reflection,
+                    }
                     // The other half of the same sentence: a method missing from the picker means
                     // its proto is not declared here, and this is the door to declaring it.
                     IconButton {
@@ -742,7 +756,7 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                     variant: Variant::Primary,
                     onclick: {
                         let node_id = node_id.clone();
-                        move |_| session.send(workspace, &node_id)
+                        move |_| session.send_from_editor(workspace, &node_id)
                     },
                     {icons::send()}
                     "Send"
@@ -801,15 +815,43 @@ fn RequestBar(node_id: String, data: Value, dirty: bool) -> Element {
 /// `useMethodPicker`: the methods the engine finds in the workspace's protos, offered in the
 /// command palette's dialog so they can be filtered as Electron's are.
 #[component]
-fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
+fn MethodPicker(
+    node_id: String,
+    method_path: String,
+    open: Signal<bool>,
+    reflects: bool,
+    reflection: Reflection,
+) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let mut open = open;
     // Kept between openings and replaced by each one's answer, as Electron's state is. `None`
     // until the first answer, so the picker does not say "no protos" while it asks.
     let mut choices = use_signal(|| None::<MethodChoices>);
-    let items = use_memo(move || choices.read().as_ref().map(method_items).unwrap_or_default());
-    let notice = choices.read().as_ref().and_then(picker_notice);
+    // A reflected request lists its server's methods, the answer the proto chip shows too (D18).
+    let reflected = reflects.then(|| reflected_for(reflection, &node_id)).flatten();
+    let items = use_memo(use_reactive!(|reflects, node_id| {
+        if reflects {
+            return reflected_for(reflection, &node_id)
+                .map(|choices| reflected_items(&choices))
+                .unwrap_or_default();
+        }
+        choices.read().as_ref().map(method_items).unwrap_or_default()
+    }));
+    let notice = if reflects {
+        match reflected.as_ref() {
+            None => Some(rsx! { p { id: "method-picker-notice", "data-notice": "asking", "{ASKING_SERVER}" } }),
+            Some(answer) => reflection_failure(answer)
+                .cloned()
+                .map(|failure| rsx! { ReflectionFailureView { failure } }),
+        }
+    } else {
+        choices
+            .read()
+            .as_ref()
+            .and_then(picker_notice)
+            .map(|notice| rsx! { PickerNoticeView { notice, open } })
+    };
     let picked = node_id.clone();
     let mut retrying = use_signal(|| false);
     // `fresh` is Retry: the Protos pane's recompile first, which drops every compiled proto, so
@@ -848,11 +890,14 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
         });
     };
     // Whoever opened it, the list is asked for on every open: the engine caches the parse by
-    // mtime, and a list held here would go stale the moment a proto changed.
-    let question = (node_id.clone(), open());
+    // mtime, and a list held here would go stale the moment a proto changed. A server's answer
+    // is the engine's cache (D19): asking on every open costs nothing until Ask again.
+    let question = (node_id.clone(), open(), reflects);
     use_effect(use_reactive!(|question| {
-        let (node_id, opened) = question;
-        if opened {
+        let (node_id, opened, reflects) = question;
+        if opened && reflects {
+            ask_reflection(workspace, session, reflection, node_id, false);
+        } else if opened {
             ask(node_id, false);
         }
     }));
@@ -909,11 +954,21 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                 label: METHOD_PICKER_LABEL,
                 placeholder: METHOD_PICKER_PLACEHOLDER,
                 items,
-                notice: notice.map(|notice| rsx! { PickerNoticeView { notice, open } }),
+                notice,
                 footer: Callback::new(footer),
                 on_action: act.clone(),
                 on_dismiss: move |()| open.set(false),
                 on_choose: move |item: PaletteItem| {
+                    if item.kind == PaletteKind::Action {
+                        if item.id == ASK_AGAIN_ID {
+                            // The picker stays up for the new answer, with the server's row in it.
+                            open.set(true);
+                            ask_reflection(workspace, session, reflection, picked.clone(), true);
+                        } else if item.id == CHOOSE_PROTO_ID {
+                            choose_proto(workspace, session, picked.clone(), None, method_path.clone(), reflects, open);
+                        }
+                        return;
+                    }
                     if item.kind == PaletteKind::Proto {
                         // Where a proto that gave nothing is mended: the Protos pane, with an
                         // undeclared one staged to declare, as the chip's action does.
@@ -928,10 +983,9 @@ fn MethodPicker(node_id: String, open: Signal<bool>) -> Element {
                         overlay.set(Some(Overlay::Protos { declare, focus: None }));
                         return;
                     }
-                    let Some(choice) = choices
-                        .peek()
-                        .as_ref()
-                        .and_then(|choices| choices.methods.iter().find(|choice| method_choice_id(choice) == item.id).cloned())
+                    let offered = if reflects { reflected_for(reflection, &picked) } else { choices.peek().clone() };
+                    let Some(choice) = offered
+                        .and_then(|choices| choices.methods.into_iter().find(|choice| method_choice_id(choice) == item.id))
                     else {
                         return;
                     };
@@ -962,6 +1016,7 @@ const METHOD_PICKER: PaletteIds = PaletteIds {
     rows: "method-picker-rows",
 };
 const METHOD_PICKER_LABEL: &str = "Pick a gRPC method";
+const ASKING_SERVER: &str = "Asking the server…";
 const METHOD_PICKER_PLACEHOLDER: &str = "Filter methods";
 const NO_PROTOS: &str = "This workspace declares no protos.";
 const FOUND_HINT: &str = "The methods below are in protos found in its checkout; choosing one declares its file.";
@@ -975,6 +1030,26 @@ fn declare_found_label(count: usize) -> String {
         "Declare the one found".to_owned()
     } else {
         format!("Declare the {count} found")
+    }
+}
+
+/// Why a reflected request's server gave no methods, where a proto's failure would sit: under the
+/// same heading, the message wrapping and the hint below it, the ways on in the rows beneath.
+#[component]
+fn ReflectionFailureView(failure: SchemaFailure) -> Element {
+    rsx! {
+        div { id: "method-picker-notice", "data-notice": "reflection-failed", class: "flex flex-col gap-1.5",
+            p { class: "font-mono text-2xs text-ink-faint", "{FAILED_GROUP}" }
+            div { class: "flex items-start gap-2",
+                {glyph(icons::WARNING, ICON_SIZE, "shrink-0 text-danger")}
+                div { class: "flex min-w-0 flex-col gap-0.5",
+                    p { id: "method-picker-failure", class: "break-words text-xs text-ink", {failure.message.clone()} }
+                    for detail in failure.details.iter() {
+                        p { class: "font-mono text-2xs break-words text-ink-faint", "{detail}" }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1596,11 +1671,18 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
     // proto chip is where a broken schema is reported (record 088), not here.
     let ask_shape = move |node_id: String| {
         let draft = workspace.tabs.read().get(&node_id).and_then(draft_of);
+        // A reflected request's schema is its server's, found through the environment's url.
+        let environment = session.environment.peek().clone().flatten();
         let asking = serial.peek().wrapping_add(1);
         serial.set(asking);
         asked.set(true);
         spawn(async move {
-            let answer = bridge::engine::<MessageShape>(EngineCall::MessageShape { node_id, draft }).await;
+            let call = EngineCall::MessageShape {
+                node_id,
+                draft,
+                environment,
+            };
+            let answer = bridge::engine::<MessageShape>(call).await;
             if *serial.peek() == asking {
                 shape.set(answer.ok());
             }
@@ -1609,7 +1691,8 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
     // The node is part of the question: the effect keeps its first closure, so whatever it asks
     // about must come in through the question rather than be captured. The old shape goes at once:
     // until the new answer lands, another method's fields would be offered and could be accepted.
-    let question = (node_id.clone(), method_path.clone(), schema_location);
+    let reflects = uses_reflection(&data);
+    let question = (node_id.clone(), method_path.clone(), schema_location.clone(), reflects);
     use_effect(use_reactive!(|question| {
         if *asked.peek() {
             shape.set(None);
@@ -1649,11 +1732,24 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
             ask_shape(node_id.clone());
         }
     };
-    rsx! {
-        div { class: "flex min-h-0 flex-1 flex-col",
-            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
-                ViewSwitch { node_id: node_id.clone(), view }
-                div { class: ACTION_GROUP,
+    let streams = use_request_streams(node_id.clone(), schema_location, reflects);
+    let takes_stream = streams.read().contains(&method_path);
+    let open_stream = session
+        .runs
+        .read()
+        .open_stream_for(&node_id)
+        .filter(|_| takes_stream)
+        .map(str::to_owned);
+    // The editor stays one element across the switch, so the text and the caret survive it.
+    let toolbar = match open_stream {
+        Some(run_id) => rsx! {
+            StreamActions { node_id: node_id.clone(), run_id }
+        },
+        None => rsx! {
+            if takes_stream {
+                span { id: "stream-message-hint", class: "min-w-0 truncate text-2xs text-ink-faint", "{STREAM_MESSAGE_HINT}" }
+            }
+            div { class: ACTION_GROUP,
                     if method_path.is_empty() {
                         span { class: "text-2xs text-ink-faint", "{METHOD_PATH_HINT}" }
                     }
@@ -1681,6 +1777,13 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
                     }
                     CopyBodyButton { node_id: node_id.clone(), path: field::MESSAGE, label: COPY_MESSAGE_LABEL }
                 }
+        },
+    };
+    rsx! {
+        div { class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                ViewSwitch { node_id: node_id.clone(), view }
+                {toolbar}
             }
             TemplateEditor {
                 node_id,
@@ -1694,6 +1797,70 @@ fn MessagePane(node_id: String, data: Value, view: BodyView) -> Element {
             }
         }
     }
+}
+
+/// A client or bidi stream the editor's Send left open (plan 037, decision 13): the message in the
+/// editor goes as the next message, and End streaming half-closes. The request bar's Send is
+/// Cancel meanwhile, so Send message is the pane's one accent.
+#[component]
+fn StreamActions(node_id: String, run_id: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let end = (node_id.clone(), run_id.clone());
+    rsx! {
+        div { class: ACTION_GROUP,
+            Button {
+                id: "stream-end",
+                variant: Variant::Neutral,
+                tier: Tier::Chrome,
+                onclick: move |_| session.stream_close(&end.0, &end.1),
+                "End streaming"
+            }
+            Button {
+                id: "stream-send",
+                variant: Variant::Primary,
+                tier: Tier::Chrome,
+                onclick: move |_| session.stream_send(workspace, &node_id, &run_id),
+                {icons::send()}
+                "Send message"
+            }
+        }
+    }
+}
+
+/// The methods of the request's schema whose request is a stream, asked again when the request's
+/// schema changes. A schema that will not load has none: the proto chip is where that is said.
+/// A reflected request's are its server's, from the answer the engine keeps (D19).
+fn use_request_streams(node_id: String, schema_location: String, reflects: bool) -> Signal<Vec<String>> {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let mut streams = use_signal(Vec::<String>::new);
+    let question = (node_id, schema_location, reflects);
+    use_effect(use_reactive!(|question| {
+        let (node_id, _, reflects) = question;
+        let draft = workspace.tabs.peek().get(&node_id).and_then(draft_of);
+        if reflects {
+            let mut args = RunArgs::new(node_id);
+            args.environment = session.environment.peek().clone();
+            args.draft = draft;
+            spawn(async move {
+                let call = EngineCall::ReflectMethods { args, fresh: false };
+                let answer = bridge::engine::<MethodChoices>(call).await;
+                streams.set(answer.map(|choices| request_streams(&choices)).unwrap_or_default());
+            });
+            return;
+        }
+        spawn(async move {
+            let call = EngineCall::DescribeSchema {
+                node_id,
+                draft,
+                proto: None,
+            };
+            let answer = bridge::engine::<SchemaDescription>(call).await;
+            streams.set(answer.map(|described| described.request_streams).unwrap_or_default());
+        });
+    }));
+    streams
 }
 
 #[component]

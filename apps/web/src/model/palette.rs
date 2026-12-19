@@ -21,6 +21,9 @@ pub enum PaletteKind {
     Method,
     /// A `.proto` in the method picker that gave no methods: it is missing or does not load.
     Proto,
+    /// A row of the method picker that does something rather than choose a method: a reflected
+    /// request's "Ask the server again".
+    Action,
 }
 
 impl PaletteKind {
@@ -31,6 +34,7 @@ impl PaletteKind {
             Self::Command => "command",
             Self::Method => "method",
             Self::Proto => "proto",
+            Self::Action => "action",
         }
     }
 }
@@ -296,7 +300,7 @@ pub fn method_items(choices: &MethodChoices) -> Vec<PaletteItem> {
     items
 }
 
-fn method_item(choice: &MethodChoice, group: Option<String>) -> PaletteItem {
+pub(crate) fn method_item(choice: &MethodChoice, group: Option<String>) -> PaletteItem {
     // First, because a long path is cut at the end and this is what the row must say.
     let mut detail = if choice.undeclared {
         UNDECLARED_DETAIL.to_string()
@@ -304,9 +308,10 @@ fn method_item(choice: &MethodChoice, group: Option<String>) -> PaletteItem {
         String::new()
     };
     detail.push_str(&choice.spec_label);
-    if choice.streaming {
+    let kind = stream_kind(choice);
+    if let Some(kind) = kind {
         detail.push_str(DETAIL_SEPARATOR);
-        detail.push_str(STREAMING_NOTE);
+        detail.push_str(kind);
     }
     PaletteItem {
         kind: PaletteKind::Method,
@@ -314,7 +319,18 @@ fn method_item(choice: &MethodChoice, group: Option<String>) -> PaletteItem {
         label: choice.method_path.clone(),
         detail: Some(detail),
         group,
-        note: choice.streaming.then(|| STREAMING_NOTE.to_owned()),
+        note: kind.map(str::to_owned),
+    }
+}
+
+/// Which side of the call streams; `None` for a unary method, the kind a reader assumes.
+pub fn stream_kind(choice: &MethodChoice) -> Option<&'static str> {
+    match (choice.request_stream, choice.response_stream) {
+        (true, true) => Some(BIDI_STREAM),
+        (true, false) => Some(CLIENT_STREAM),
+        (false, true) => Some(SERVER_STREAM),
+        // An engine that predates the two flags still said `streaming`.
+        (false, false) => choice.streaming.then_some(STREAMING_NOTE),
     }
 }
 
@@ -527,12 +543,14 @@ const TAB_WIDTH: usize = 4;
 const CARET: char = '^';
 
 const DETAIL_SEPARATOR: &str = " · ";
-/// Said, not hidden: the method is in the proto, and Send refuses it (record 084).
-const STREAMING_NOTE: &str = "streaming, not supported";
+const CLIENT_STREAM: &str = "client stream";
+const SERVER_STREAM: &str = "server stream";
+const BIDI_STREAM: &str = "bidi stream";
+const STREAMING_NOTE: &str = "stream";
 const UNDECLARED_NOTE: &str = "not declared";
 const UNDECLARED_DETAIL: &str = "not declared · ";
 /// The heading the protos that gave no methods sit under, each row saying why.
-const FAILED_GROUP: &str = "Not loaded";
+pub const FAILED_GROUP: &str = "Not loaded";
 
 #[cfg(test)]
 mod tests {
@@ -631,6 +649,8 @@ mod tests {
             request_type: String::new(),
             response_type: String::new(),
             streaming,
+            request_stream: streaming,
+            response_stream: streaming,
             schema_location: None,
             undeclared: false,
         }
@@ -656,6 +676,7 @@ mod tests {
             methods,
             warnings: Vec::new(),
             protos,
+            reflection: None,
         }
     }
 
@@ -665,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn given_methods_when_made_items_then_the_spec_keys_them_and_streaming_is_said() {
+    fn given_methods_when_made_items_then_the_spec_keys_them_and_the_stream_kind_is_said() {
         let items = method_items(&bare(vec![
             choice("test.echo.EchoService.Echo", "echo.proto", false),
             choice("test.echo.EchoService.Echo", "copy.proto", true),
@@ -676,9 +697,25 @@ mod tests {
         assert_eq!(items[1].id, "copy.proto#test.echo.EchoService.Echo");
         assert_eq!(
             items[1].detail.as_deref(),
-            Some("src/main/proto/copy.proto · streaming, not supported")
+            Some("src/main/proto/copy.proto · bidi stream")
         );
-        assert_eq!(items[1].note.as_deref(), Some("streaming, not supported"));
+        assert_eq!(items[1].note.as_deref(), Some("bidi stream"));
+    }
+
+    #[test]
+    fn given_each_side_streaming_when_made_items_then_the_note_names_the_kind() {
+        let one_way = |request_stream, response_stream| MethodChoice {
+            request_stream,
+            response_stream,
+            ..choice("test.echo.StreamService.Call", "streaming.proto", true)
+        };
+        let items = method_items(&bare(vec![one_way(true, false), one_way(false, true)]));
+        assert_eq!(items[0].note.as_deref(), Some("client stream"));
+        assert_eq!(items[1].note.as_deref(), Some("server stream"));
+        assert_eq!(
+            method_items(&bare(vec![choice("a.B.C", "a.proto", false)]))[0].note,
+            None
+        );
     }
 
     #[test]
@@ -689,7 +726,7 @@ mod tests {
         }]));
         assert_eq!(
             items[0].detail.as_deref(),
-            Some("not declared · src/main/proto/streaming.proto · streaming, not supported")
+            Some("not declared · src/main/proto/streaming.proto · bidi stream")
         );
     }
 

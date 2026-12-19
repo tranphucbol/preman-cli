@@ -152,6 +152,7 @@ impl Engine {
                     }),
             ),
             EngineCall::ListMethods { .. } => EngineResponse::ok(id, &methods(catalog)),
+            EngineCall::ReflectMethods { .. } => EngineResponse::ok(id, &reflected(catalog)),
             EngineCall::DescribeSchema { proto, .. } => EngineResponse::ok(id, &schema(catalog, proto.as_deref())),
             EngineCall::MessageSkeleton { .. } => EngineResponse::ok(id, &"{\n  \"text\": \"\"\n}"),
             EngineCall::MessageShape { .. } => EngineResponse::ok(id, &sample::message_shape()),
@@ -626,6 +627,7 @@ fn schema(catalog: Option<&Catalog>, proto: Option<&str>) -> SchemaDescription {
         declared: proto.is_none(),
         fallback: false,
         methods: methods(catalog).methods.into_iter().map(|m| m.method_path).collect(),
+        request_streams: Vec::new(),
         failure: None,
     }
 }
@@ -653,6 +655,8 @@ fn methods(catalog: Option<&Catalog>) -> MethodChoices {
             request_type: format!("{service}Request"),
             response_type: format!("{service}Response"),
             streaming: false,
+            request_stream: false,
+            response_stream: false,
             schema_location: None,
             undeclared: false,
         });
@@ -673,6 +677,19 @@ fn methods(catalog: Option<&Catalog>) -> MethodChoices {
         methods,
         warnings: Vec::new(),
         protos,
+        reflection: None,
+    }
+}
+
+/// The sample's methods as a server that answers reflection would serve them.
+fn reflected(catalog: Option<&Catalog>) -> MethodChoices {
+    MethodChoices {
+        protos: Vec::new(),
+        reflection: Some(protocol::ReflectionSource {
+            authority: SAMPLE_AUTHORITY.to_owned(),
+            failure: None,
+        }),
+        ..methods(catalog)
     }
 }
 

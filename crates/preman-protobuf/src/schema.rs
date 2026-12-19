@@ -195,6 +195,41 @@ pub fn load_descriptor_set(bytes: &[u8]) -> Result<Schema, String> {
     })
 }
 
+impl Schema {
+    /// Server reflection's answer: serialized `FileDescriptorProto`s in any order, read as
+    /// [`load_descriptor_set`] reads a set. A server that leaves out a bundled google file it
+    /// imports (most serve their own files only) gets protox's copy of it.
+    pub fn from_file_descriptor_protos(files: Vec<Vec<u8>>) -> Result<Schema, String> {
+        use prost_reflect::prost::Message;
+        use prost_reflect::prost_types::{FileDescriptorProto, FileDescriptorSet};
+
+        let mut set = FileDescriptorSet {
+            file: files
+                .iter()
+                .map(|bytes| FileDescriptorProto::decode(bytes.as_slice()))
+                .collect::<Result<_, _>>()
+                .map_err(|e| e.to_string())?,
+        };
+        let google = GoogleFileResolver::new();
+        let mut at = 0;
+        while at < set.file.len() {
+            let missing: Vec<String> = set.file[at]
+                .dependency
+                .iter()
+                .filter(|name| !set.file.iter().any(|f| f.name() == name.as_str()))
+                .cloned()
+                .collect();
+            for name in missing {
+                if let Ok(file) = google.open_file(&name) {
+                    set.file.push(file.file_descriptor_proto().clone());
+                }
+            }
+            at += 1;
+        }
+        load_descriptor_set(&set.encode_to_vec())
+    }
+}
+
 /// `Root.fromDescriptor` resolves type names across the whole set and ignores `dependency`, so
 /// a set written by protobufjs's own `toDescriptor` (which declares none) or by Postman (which
 /// also writes names relative to their scope, `Asset` for `.pe.aev2.Asset`) still loads there.

@@ -1,6 +1,6 @@
 # 043: Importing a pasted command, behind a fence
 
-Status: Accepted
+Status: Accepted, amended by 129 (a grpcurl paste with no `-proto` imports as a reflected request)
 
 ## Decision
 

@@ -109,6 +109,13 @@ struct Served {
 /// An answer line's kind and body.
 type Line = (char, Vec<u8>);
 
+fn respond<T: Serialize>(id: u64, answer: Result<T, protocol::EngineError>) -> EngineResponse {
+    match answer {
+        Ok(data) => EngineResponse::ok(id, &data),
+        Err(error) => EngineResponse::err(id, error),
+    }
+}
+
 fn json_line<T: Serialize>(kind: char, value: &T) -> Option<Line> {
     match serde_json::to_vec(value) {
         Ok(body) => Some((kind, body)),
@@ -174,10 +181,12 @@ impl Served {
                         node_id,
                         environment,
                         draft,
+                        interactive,
                     } => {
                         let mut args = RunArgs::new(node_id.clone());
                         args.environment.clone_from(environment);
                         args.draft.clone_from(draft);
+                        args.interactive = *interactive;
                         self.runs.start(args, self.node(node_id));
                     }
                     Intent::Cancel { run_id } => self.runs.cancel(run_id),
@@ -198,6 +207,19 @@ impl Served {
             EngineCall::Cancel { run_id } => {
                 self.runs.cancel(run_id);
                 return EngineResponse::ok(request.id, &serde_json::Value::Null);
+            }
+            // On this request's own thread: it waits for the run to check the message.
+            EngineCall::StreamSend { run_id, message } => {
+                return match self.runs.send(run_id, message.clone()) {
+                    Ok(()) => EngineResponse::ok(request.id, &serde_json::Value::Null),
+                    Err(error) => EngineResponse::err(request.id, error),
+                };
+            }
+            EngineCall::StreamClose { run_id } => {
+                return match self.runs.close(run_id) {
+                    Ok(()) => EngineResponse::ok(request.id, &serde_json::Value::Null),
+                    Err(error) => EngineResponse::err(request.id, error),
+                };
             }
             EngineCall::FlowRun { args } => {
                 return match self.flows.start(args) {
@@ -221,6 +243,33 @@ impl Served {
                     Ok(topics) => EngineResponse::ok(request.id, &topics),
                     Err(error) => EngineResponse::err(request.id, error),
                 };
+            }
+            // On this request's own thread too: a server that does not answer holds only this.
+            EngineCall::ReflectMethods { args, fresh } => {
+                return respond(request.id, self.runner.reflect_methods(args, *fresh));
+            }
+            EngineCall::MessageShape {
+                node_id,
+                draft,
+                environment,
+            } if self.runner.reflects(node_id, draft.as_ref()) => {
+                return respond(
+                    request.id,
+                    self.runner
+                        .reflected_shape(node_id, draft.as_ref(), environment.as_deref()),
+                );
+            }
+            EngineCall::MessageSkeleton {
+                node_id: Some(node_id),
+                draft,
+                environment,
+                ..
+            } if self.runner.reflects(node_id, draft.as_ref()) => {
+                return respond(
+                    request.id,
+                    self.runner
+                        .reflected_skeleton(node_id, draft.as_ref(), environment.as_deref()),
+                );
             }
             _ => {}
         }

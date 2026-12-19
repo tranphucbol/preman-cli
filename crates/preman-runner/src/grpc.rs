@@ -4,9 +4,13 @@ use crate::wire::{FailureStage, SentRequest, Status};
 use indexmap::IndexMap;
 use preman_errors::{Exit, PremanError};
 use preman_grpc::auth::apply_grpc_auth;
-use preman_grpc::client::InvokeOptions;
+use preman_grpc::client::{InvokeOptions, InvokeResult};
 use preman_grpc::message::parse_message_body;
-use preman_grpc::schema::{ResolveMethodOptions, resolve_method};
+use preman_grpc::reflection::ReflectOptions;
+use preman_grpc::schema::{
+    ResolveMethodOptions, ResolvedMethod, is_reflection_schema, resolve_method,
+    resolve_reflected_method, split_method_path,
+};
 use preman_grpc::target::{GrpcTarget, ResolveTargetOptions, resolve_target};
 use preman_http::headers::{KeyValue, js_trim, normalize_properties, yaml_to_json};
 use preman_scripts::chain::{
@@ -17,13 +21,16 @@ use preman_scripts::live::{LiveBody, LiveRequest, Property, Url};
 use preman_scripts::sandbox::ScriptResponse;
 use preman_scripts::send::HeaderValue;
 use preman_vars::interpolate::{DynamicSource, interpolate_strict};
+use preman_vars::store::VariableStore;
+use preman_workspace::collections::RequestEntry;
 use preman_workspace::files::{ScriptLevel, resolve_auth};
 use preman_yaml::Value as Yaml;
 
 use crate::emit::{RequestEvents, timings};
 use crate::events::flatten_metadata;
 use crate::faker::SharedFaker;
-use crate::outcome::{GrpcRunOutcome, RunOutcome, RunReport};
+use crate::grpc_stream::{StreamCall, StreamScripts, Streamed, run_grpc_stream, stream_warnings};
+use crate::outcome::{GrpcCallHeading, GrpcRunOutcome, RunOutcome, RunReport};
 use crate::runner::{
     Machine, RequestRun, RunOptions, ancestor_scripts, extract_return_code, field,
     group_properties, is_business_success, persist, request_scripts,
@@ -83,6 +90,76 @@ fn header_values(map: &IndexMap<String, String>) -> IndexMap<String, HeaderValue
 
 fn whole_ms(duration_ms: f64) -> u64 {
     duration_ms.max(0.0).round() as u64
+}
+
+/// Where a reflection question for `request` goes, what it carries and the method it is about:
+/// the target, metadata and auth as Send resolves them, less the scripts, which only Send runs.
+pub(crate) fn reflection_target(
+    options: &RunOptions<'_>,
+    entry: &RequestEntry,
+    request: &Yaml,
+    store: &VariableStore,
+) -> Result<(GrpcTarget, Vec<KeyValue>, String), PremanError> {
+    let dynamic: &mut dyn DynamicSource = &mut SharedFaker;
+    let url = match options.url_override.filter(|url| !url.is_empty()) {
+        Some(url) => url.to_owned(),
+        None => {
+            let raw = text(request, "url").unwrap_or_default();
+            if js_trim(raw).is_empty() {
+                String::new()
+            } else {
+                interpolate_strict(raw, store, URL_LABEL, &mut Vec::new(), dynamic)?
+            }
+        }
+    };
+    let target = resolve_target(&target_options(options, url))?;
+    let method_path = interpolate_strict(
+        text(request, "methodPath").unwrap_or_default(),
+        store,
+        METHOD_PATH_LABEL,
+        &mut Vec::new(),
+        dynamic,
+    )?;
+    let source = field(request, METADATA_LABEL).map(yaml_to_json);
+    let mut metadata = Vec::new();
+    for item in normalize_properties(source.as_ref(), METADATA_LABEL)? {
+        let disabled = item.disabled == Some(true);
+        let value = if disabled {
+            item.value
+        } else {
+            let label = format!("{METADATA_LABEL}.{}", item.key);
+            interpolate_strict(&item.value, store, &label, &mut Vec::new(), dynamic)?
+        };
+        metadata.push(Property {
+            disabled,
+            key: item.key,
+            value,
+            part: None,
+        });
+    }
+    let mut live = LiveRequest::grpc(
+        Url::parse(&scheme_url(&target), Vec::new())?,
+        method_path.clone(),
+        metadata,
+        LiveBody::new(None, "", Vec::new()),
+    );
+    let auth = resolve_auth(entry, field(request, "auth"));
+    apply_grpc_auth(
+        auth.as_ref().map(|auth| &auth.auth),
+        live.headers_mut(),
+        store,
+        dynamic,
+    )?;
+    let sent_metadata = live
+        .headers()
+        .enabled()
+        .map(|item| KeyValue {
+            key: item.key.to_lowercase(),
+            value: item.value.clone(),
+            disabled: None,
+        })
+        .collect();
+    Ok((target, sent_metadata, method_path))
 }
 
 pub(crate) fn run_grpc_request(
@@ -272,23 +349,30 @@ pub(crate) fn run_grpc_request(
     // `--proto` replaces the request's schema outright: falling back to its descriptor would send
     // with a schema the user just said not to use.
     let overridden = options.schema_override;
-    let descriptor = match overridden.proto {
-        Some(_) => None,
-        None => field(request, "methodDescriptor").map(yaml_to_json),
+    let reflect = overridden.reflect
+        || (overridden.proto.is_none() && is_reflection_schema(field(request, "schema")));
+    let method = if reflect {
+        reflect_method(machine, options, &target, &sent_metadata, live.method())?
+    } else {
+        let descriptor = match overridden.proto {
+            Some(_) => None,
+            None => field(request, "methodDescriptor").map(yaml_to_json),
+        };
+        let include_dirs_for =
+            |spec: &str| overridden.include_dirs(options.resources.include_dirs_for(spec));
+        resolve_method(&ResolveMethodOptions {
+            request_file_path: &entry.file_path,
+            schema_location: overridden
+                .proto
+                .as_deref()
+                .or_else(|| field(request, "schema").and_then(|schema| text(schema, "location"))),
+            method_descriptor: descriptor.as_ref(),
+            method_path: live.method(),
+            include_dirs_for: &include_dirs_for,
+            prefer_descriptor: options.prefer_descriptor,
+        })?
     };
-    let include_dirs_for =
-        |spec: &str| overridden.include_dirs(options.resources.include_dirs_for(spec));
-    let method = resolve_method(&ResolveMethodOptions {
-        request_file_path: &entry.file_path,
-        schema_location: overridden
-            .proto
-            .as_deref()
-            .or_else(|| field(request, "schema").and_then(|schema| text(schema, "location"))),
-        method_descriptor: descriptor.as_ref(),
-        method_path: live.method(),
-        include_dirs_for: &include_dirs_for,
-        prefer_descriptor: options.prefer_descriptor,
-    })?;
+    let streaming = method.definition.request_stream || method.definition.response_stream;
 
     let method_path = live.method().to_owned();
 
@@ -307,65 +391,74 @@ pub(crate) fn run_grpc_request(
             },
         );
     }
-    let invoke = machine
-        .runtime
-        .block_on(machine.grpc.invoke_unary(InvokeOptions {
-            authority: &target.authority,
-            tls: target.tls,
-            method: &method.definition,
-            message: &sent_message,
-            metadata: &sent_metadata,
-            timeout_ms: options.timeout_ms,
-            tls_certs: &options.tls_certs,
-            signal: options.signal.as_ref(),
-        }))
-        .map_err(PremanError::new)?;
+    // What is sent is settled; an `onMessage` of a stream reads it as `afterResponse` does.
     live.freeze();
-    if let Some(events) = events {
-        // Metadata only: trailers arrive after the message, and on a success the batch outcome
-        // is the only thing that carries them.
-        events.head(
-            Status::Name(invoke.code_name.clone()),
-            flatten_metadata(&invoke.metadata),
-            timings(DURATION_TIMING, invoke.duration_ms),
-            false,
-        );
-        if invoke.ok {
-            events.body(|| {
-                let json = preman_protobuf::json::stringify(
-                    invoke.response.as_ref().unwrap_or(&serde_json::Value::Null),
-                    GRPC_BODY_INDENT,
-                );
-                (json.into_bytes(), Some(GRPC_CONTENT_TYPE.to_owned()))
+    let (invoke, stream) = if streaming {
+        if let Some(events) = events {
+            events.grpc_stream_opening(&GrpcCallHeading {
+                path: entry.path.clone(),
+                method_path: method_path.clone(),
+                target: target.clone(),
+                schema_source: method.source,
             });
-        } else {
-            // A rejection is where servers attach structured detail, so this path does put
-            // the trailers on the wire.
-            events.failure(
-                FailureStage::Transport,
-                &invoke.message,
-                &invoke.warnings,
-                flatten_metadata(&invoke.trailers),
-            );
         }
-    }
-
+        let Streamed { invoke, stream } = run_grpc_stream(
+            machine,
+            options,
+            &StreamCall {
+                target: &target,
+                method: &method,
+                metadata: &sent_metadata,
+                message: &sent_message,
+            },
+            StreamScripts {
+                sink: &sink,
+                store,
+                live: &mut live,
+            },
+            events,
+        )?;
+        (invoke, Some(stream))
+    } else {
+        (
+            invoke_unary(
+                machine,
+                options,
+                &target,
+                &method,
+                &sent_metadata,
+                &sent_message,
+                events,
+            )?,
+            None,
+        )
+    };
     // 4. Post-response scripts, where the `pm.test` assertions live.
     let mut warnings = chain.warnings.clone();
     warnings.extend(auth_warnings);
     warnings.extend(method.warnings.iter().cloned());
     warnings.extend(invoke.warnings.iter().cloned());
-    if invoke.ok {
+    warnings.extend(stream.iter().flat_map(stream_warnings));
+    // A cancelled stream is a finished one: its scripts run on what arrived (decision 9).
+    let finished = invoke.ok || stream.as_ref().is_some_and(|stream| stream.cancelled);
+    if finished {
         let response = ScriptResponse::Grpc {
             code: invoke.code as i64,
             code_name: invoke.code_name.clone(),
             message: invoke.message.clone(),
             duration_ms: whole_ms(invoke.duration_ms),
             response: invoke.response.clone(),
+            messages: stream.as_ref().map(|stream| stream.kept.clone()),
             metadata: header_values(&invoke.metadata),
             trailers: header_values(&invoke.trailers),
         };
-        for types in [&MESSAGE_SCRIPT_TYPES[..], &POST_SCRIPT_TYPES[..]] {
+        // A stream ran `onMessage` once per message as it came.
+        let chains: &[&[&str]] = if stream.is_some() {
+            &[&POST_SCRIPT_TYPES]
+        } else {
+            &[&MESSAGE_SCRIPT_TYPES, &POST_SCRIPT_TYPES]
+        };
+        for types in chains {
             sink.run(
                 machine,
                 store,
@@ -382,8 +475,12 @@ pub(crate) fn run_grpc_request(
     // 5. Persist variables the scripts changed, post-response ones included.
     let persisted = persist(save, options.environment, store)?;
 
-    let return_code = extract_return_code(invoke.response.as_ref());
-    let exit_code = if !invoke.ok {
+    let last = match &stream {
+        Some(stream) => stream.kept.last(),
+        None => invoke.response.as_ref(),
+    };
+    let return_code = extract_return_code(last);
+    let exit_code = if !finished {
         Exit::Transport
     } else if return_code.is_some() && !is_business_success(return_code.as_deref()) {
         Exit::Business
@@ -414,5 +511,88 @@ pub(crate) fn run_grpc_request(
         metadata,
         invoke,
         return_code,
+        stream,
     })))
+}
+
+/// The method as the server describes it (decision 16), asked with the metadata the call itself
+/// carries, auth included (decision 17). The schema lives in the run's cache and nowhere else.
+fn reflect_method(
+    machine: &mut Machine,
+    options: &RunOptions<'_>,
+    target: &GrpcTarget,
+    sent_metadata: &[KeyValue],
+    method_path: &str,
+) -> Result<ResolvedMethod, PremanError> {
+    let (service, _) = split_method_path(method_path)?;
+    let schema = machine
+        .runtime
+        .block_on(machine.grpc.reflect(
+            ReflectOptions {
+                authority: &target.authority,
+                tls: target.tls,
+                metadata: sent_metadata,
+                timeout_ms: options.timeout_ms,
+                tls_certs: &options.tls_certs,
+                signal: options.signal.as_ref(),
+            },
+            &service,
+        ))
+        .map_err(PremanError::from)?;
+    resolve_reflected_method(&schema, method_path)
+}
+
+/// The unary call, and the events of its one answer.
+fn invoke_unary(
+    machine: &mut Machine,
+    options: &RunOptions<'_>,
+    target: &GrpcTarget,
+    method: &ResolvedMethod,
+    sent_metadata: &[KeyValue],
+    sent_message: &serde_json::Value,
+    events: &RequestEvents,
+) -> Result<InvokeResult, PremanError> {
+    let invoke = machine
+        .runtime
+        .block_on(machine.grpc.invoke_unary(InvokeOptions {
+            authority: &target.authority,
+            tls: target.tls,
+            method: &method.definition,
+            message: sent_message,
+            metadata: sent_metadata,
+            timeout_ms: options.timeout_ms,
+            tls_certs: &options.tls_certs,
+            signal: options.signal.as_ref(),
+        }))
+        .map_err(PremanError::new)?;
+    if let Some(events) = events {
+        // Metadata only: trailers arrive after the message, and on a success the batch outcome
+        // is the only thing that carries them.
+        events.head(
+            Status::Name(invoke.code_name.clone()),
+            flatten_metadata(&invoke.metadata),
+            timings(DURATION_TIMING, invoke.duration_ms),
+            false,
+        );
+        if invoke.ok {
+            events.body(|| {
+                let json = preman_protobuf::json::stringify(
+                    invoke.response.as_ref().unwrap_or(&serde_json::Value::Null),
+                    GRPC_BODY_INDENT,
+                );
+                (json.into_bytes(), Some(GRPC_CONTENT_TYPE.to_owned()))
+            });
+        } else {
+            // A rejection is where servers attach structured detail, so this path does put
+            // the trailers on the wire.
+            events.failure(
+                FailureStage::Transport,
+                &invoke.message,
+                &invoke.warnings,
+                flatten_metadata(&invoke.trailers),
+            );
+        }
+    }
+
+    Ok(invoke)
 }

@@ -361,7 +361,11 @@ impl RequestNode {
                 "status": grpc.invoke.code_name,
                 "returnCode": grpc.return_code,
                 "headers": grpc.invoke.metadata,
-                "body": grpc.invoke.response,
+                // A stream's body is its kept messages, as the window's Body tab shows them.
+                "body": match &grpc.stream {
+                    Some(stream) => Value::Array(stream.kept.clone()),
+                    None => grpc.invoke.response.clone().unwrap_or(Value::Null),
+                },
                 "time": grpc.invoke.duration_ms,
                 "tests": tests,
             }),

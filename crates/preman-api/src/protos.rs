@@ -14,8 +14,8 @@ use std::time::SystemTime;
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_grpc::schema::{
-    ResolveMethodOptions, find_method, missing_schema_hint, proto_load_failure, resolve_schema,
-    schema_path_for, split_method_path,
+    ResolveMethodOptions, find_method, is_reflection_schema, missing_schema_hint,
+    proto_load_failure, resolve_schema, schema_path_for, split_method_path,
 };
 use preman_http::headers::yaml_to_json;
 use preman_protobuf::ProtoLoadError;
@@ -58,6 +58,11 @@ pub struct ProtoMethod {
     pub response_type: String,
     /// Offered rather than hidden; the refusal belongs to the send.
     pub streaming: bool,
+    /// Which side streams, for the picker's kind. Not serialized: the recorded answers predate it.
+    #[serde(skip)]
+    pub request_stream: bool,
+    #[serde(skip)]
+    pub response_stream: bool,
     /// From the request's own `schema.location`, which `.postman/resources.yaml` does not
     /// declare: it sends, but no other request is offered it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -96,7 +101,50 @@ pub fn request_skeleton<S: AsRef<str>>(
     request: &Yaml,
     tokens: &[S],
 ) -> Result<MessageTemplate, PremanError> {
-    let found = resolve_input(root, request_file_path, request)?;
+    skeleton_of(resolve_input(root, request_file_path, request)?, tokens)
+}
+
+/// [`request_skeleton`] from a schema the server reflected for `method_path`.
+pub fn reflected_skeleton<S: AsRef<str>>(
+    schema: Schema,
+    method_path: &str,
+    tokens: &[S],
+) -> Result<MessageTemplate, PremanError> {
+    skeleton_of(input_of(schema, method_path, Vec::new())?, tokens)
+}
+
+/// [`request_shape`] from a schema the server reflected for `method_path`.
+pub fn reflected_shape(schema: Schema, method_path: &str) -> Result<MessageShape, PremanError> {
+    Ok(shape_of(input_of(schema, method_path, Vec::new())?))
+}
+
+/// The methods of `service_name` in a schema the server reflected. No spec declared them, so
+/// `spec` is empty, and the types are the full names the server gave.
+pub fn reflected_methods(schema: &Schema, service_name: &str) -> Vec<ProtoMethod> {
+    let Some(service) = schema.service(service_name) else {
+        return Vec::new();
+    };
+    service
+        .methods()
+        .map(|method| ProtoMethod {
+            method_path: format!("{service_name}{NAME_SEPARATOR}{}", method.name()),
+            service_name: service_name.to_owned(),
+            method_name: method.name().to_owned(),
+            spec: String::new(),
+            request_type: method.input().full_name().to_owned(),
+            response_type: method.output().full_name().to_owned(),
+            streaming: method.is_client_streaming() || method.is_server_streaming(),
+            request_stream: method.is_client_streaming(),
+            response_stream: method.is_server_streaming(),
+            undeclared: false,
+        })
+        .collect()
+}
+
+fn skeleton_of<S: AsRef<str>>(
+    found: ResolvedInput,
+    tokens: &[S],
+) -> Result<MessageTemplate, PremanError> {
     let package = Package::new(found.schema);
     let mut context = Skeleton {
         package: &package,
@@ -104,8 +152,16 @@ pub fn request_skeleton<S: AsRef<str>>(
         visiting: HashSet::new(),
     };
     let name = qualify(&package, &found.input, &found.service_name);
+    let message = context.message(&found.input, &name);
+    // A client or bidi stream sends each item of an array as a message: an example written as an
+    // array of one says so where the reader is about to type.
+    let example = if found.request_stream {
+        Value::Array(vec![message])
+    } else {
+        message
+    };
     Ok(MessageTemplate {
-        text: stringify(&context.message(&found.input, &name), SKELETON_INDENT),
+        text: stringify(&example, SKELETON_INDENT),
         warnings: found.warnings,
     })
 }
@@ -115,6 +171,8 @@ struct ResolvedInput {
     schema: Schema,
     input: MessageDescriptor,
     service_name: String,
+    /// The method takes a stream of messages.
+    request_stream: bool,
     warnings: Vec<String>,
 }
 
@@ -125,7 +183,8 @@ fn resolve_input(
     request: &Yaml,
 ) -> Result<ResolvedInput, PremanError> {
     let method_path = request_text(request, "methodPath").unwrap_or_default();
-    let (service_name, method_name) = split_method_path(method_path)?;
+    // A bad path fails before the workspace is read, as it always did.
+    split_method_path(method_path)?;
     let resources = load_resources(&require_workspace(root)?)?;
     let descriptor = request.get("methodDescriptor").map(yaml_to_json);
     let include_dirs_for = |spec: &str| resources.include_dirs_for(spec);
@@ -137,12 +196,22 @@ fn resolve_input(
         include_dirs_for: &include_dirs_for,
         prefer_descriptor: false,
     })?;
-    let input = find_method(&resolved.schema, &service_name, &method_name)?.input;
+    input_of(resolved.schema, method_path, resolved.warnings)
+}
+
+fn input_of(
+    schema: Schema,
+    method_path: &str,
+    warnings: Vec<String>,
+) -> Result<ResolvedInput, PremanError> {
+    let (service_name, method_name) = split_method_path(method_path)?;
+    let method = find_method(&schema, &service_name, &method_name)?;
     Ok(ResolvedInput {
-        schema: resolved.schema,
-        input,
+        schema,
+        input: method.input,
         service_name,
-        warnings: resolved.warnings,
+        request_stream: method.request_stream,
+        warnings,
     })
 }
 
@@ -200,7 +269,10 @@ pub fn request_shape(
     request_file_path: &str,
     request: &Yaml,
 ) -> Result<MessageShape, PremanError> {
-    let found = resolve_input(root, request_file_path, request)?;
+    Ok(shape_of(resolve_input(root, request_file_path, request)?))
+}
+
+fn shape_of(found: ResolvedInput) -> MessageShape {
     let proto_file = found.schema.is_proto_file();
     let mut messages = BTreeMap::new();
     let mut pending = vec![found.input.clone()];
@@ -221,11 +293,11 @@ pub fn request_shape(
             .collect();
         messages.insert(message.full_name().to_owned(), MessageFields { fields });
     }
-    Ok(MessageShape {
+    MessageShape {
         root: found.input.full_name().to_owned(),
         messages,
         warnings: found.warnings,
-    })
+    }
 }
 
 fn field_shape(field: &FieldDescriptor, proto_file: bool) -> FieldShape {
@@ -294,6 +366,11 @@ fn descriptor_methods(request_file_path: &str, request: &Yaml) -> Option<Vec<Str
             .map(|method| method.method_path)
             .collect(),
     )
+}
+
+/// The request asks its server for the schema: `schema: {source: reflection}` (plan 037, D18).
+pub fn request_reflects(request: &Yaml) -> bool {
+    is_reflection_schema(request.get("schema"))
 }
 
 /// The `.proto` a request's `schema.location` reads from, when it names one: the file Send loads.
@@ -392,6 +469,8 @@ pub struct SchemaReport {
     pub fallback: bool,
     /// `pkg.Service.Method` of the schema Send would use.
     pub methods: Vec<String>,
+    /// Those of `methods` that take a stream of messages; a descriptor names none.
+    pub request_streams: Vec<String>,
     /// Why `file` cannot be used, as Send would say it.
     pub failure: Option<PremanError>,
 }
@@ -568,23 +647,33 @@ impl ProtoCache {
                 declared: false,
                 fallback: false,
                 methods: descriptor.unwrap_or_default(),
+                request_streams: Vec::new(),
                 failure: None,
             });
         };
         let declared = resources.specs.contains(&file);
+        let mut request_streams = Vec::new();
         let (state, methods, failure) = if std::path::Path::new(&file).is_file() {
             let include_dirs = resources.include_dirs_for(&file);
             let cached = self.load(&file, &include_dirs);
             match (&cached.package, &cached.failure) {
-                (Some(_), _) => (
-                    SchemaState::Loaded,
-                    cached
+                (Some(_), _) => {
+                    request_streams = cached
                         .methods
                         .iter()
+                        .filter(|m| m.request_stream)
                         .map(|m| m.method_path.clone())
-                        .collect(),
-                    None,
-                ),
+                        .collect();
+                    (
+                        SchemaState::Loaded,
+                        cached
+                            .methods
+                            .iter()
+                            .map(|m| m.method_path.clone())
+                            .collect(),
+                        None,
+                    )
+                }
                 (None, Some(cause)) => (
                     SchemaState::Broken,
                     Vec::new(),
@@ -612,6 +701,7 @@ impl ProtoCache {
             } else {
                 methods
             },
+            request_streams,
             failure,
         })
     }
@@ -756,6 +846,8 @@ impl Package {
                     request_type: qualify(self, &method.input(), service_name),
                     response_type: qualify(self, &method.output(), service_name),
                     streaming: method.is_client_streaming() || method.is_server_streaming(),
+                    request_stream: method.is_client_streaming(),
+                    response_stream: method.is_server_streaming(),
                     undeclared: false,
                 });
             }

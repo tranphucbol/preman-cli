@@ -213,13 +213,12 @@ pub enum BuildPart {
 
 const PROTO_MESSAGES: [&str; 3] = ["failed to load ", "no usable schema for ", "methodDescriptor "];
 const METHOD_MESSAGES: [&str; 3] = ["cannot parse methodPath ", "service \"", "method \""];
-const STREAMING_MESSAGE: &str = " is a streaming method, ";
 
 pub fn build_part(message: &str) -> Option<BuildPart> {
     let starts = |prefixes: &[&str]| prefixes.iter().any(|prefix| message.starts_with(prefix));
     if starts(&PROTO_MESSAGES) {
         Some(BuildPart::Proto)
-    } else if starts(&METHOD_MESSAGES) || message.contains(STREAMING_MESSAGE) {
+    } else if starts(&METHOD_MESSAGES) {
         Some(BuildPart::Method)
     } else {
         None
@@ -1004,7 +1003,6 @@ mod tests {
             "cannot parse methodPath \"Ping\"",
             "service \"test.Echo\" not found in the loaded schema",
             "method \"Pong\" not found on test.echo.EchoService",
-            "test.echo.EchoService.Chat is a streaming method, which preman does not support yet",
         ];
         for message in proto {
             assert_eq!(build_part(message), Some(BuildPart::Proto), "{message}");

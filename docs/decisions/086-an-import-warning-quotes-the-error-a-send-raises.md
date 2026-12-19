@@ -1,6 +1,6 @@
 # 086: A grpcurl import with no `-proto` quotes the error a send raises
 
-Status: Accepted
+Status: Superseded by 129
 
 ## Decision
 

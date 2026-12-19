@@ -428,6 +428,14 @@ pub fn has_descriptor(data: &Value) -> bool {
     !read_text(data, &["methodDescriptor"]).is_empty()
 }
 
+/// The `schema.source` that asks the server for the schema (plan 037, D18): the engine's spelling.
+pub const REFLECTION_SOURCE: &str = "reflection";
+
+/// The request reads its schema from the server rather than a `.proto`.
+pub fn uses_reflection(data: &Value) -> bool {
+    read_text(data, field::SCHEMA_SOURCE) == REFLECTION_SOURCE
+}
+
 /// A gRPC request with no method yet: there is nothing to send, and the engine's answer to an
 /// empty `methodPath` is a parse error that does not say what to do.
 pub fn lacks_method(data: &Value) -> bool {

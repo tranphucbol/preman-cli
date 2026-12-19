@@ -217,6 +217,11 @@ pub struct MethodChoice {
     pub request_type: String,
     pub response_type: String,
     pub streaming: bool,
+    /// The client sends a stream: `client stream`, or `bidi stream` with `response_stream`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_stream: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub response_stream: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_location: Option<String>,
     /// From a `.proto` that `.postman/resources.yaml` does not declare: the request's own
@@ -234,6 +239,20 @@ pub struct MethodChoices {
     /// picker groups by it and shows a failure in its own row rather than a window banner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protos: Vec<MethodSource>,
+    /// Set when the methods are a reflected request's server's: who was asked, and why it gave
+    /// none when it did not answer (plan 037, D18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<ReflectionSource>,
+}
+
+/// The server a request that uses `schema: {source: reflection}` was asked for its methods.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReflectionSource {
+    /// `host:port`, as the request's url resolves with the active environment.
+    pub authority: String,
+    /// Why the server gave no methods: Send's own failure, with its hint in `details`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<SchemaFailure>,
 }
 
 /// Why a proto is in the picker.
@@ -307,6 +326,10 @@ pub struct SchemaDescription {
     pub fallback: bool,
     /// `pkg.Service.Method` of the schema Send would use.
     pub methods: Vec<String>,
+    /// Those of `methods` that take a stream of messages, client or bidi: the message editor
+    /// says an array sends each item, and Send keeps such a stream open for more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub request_streams: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<SchemaFailure>,
 }
@@ -343,6 +366,16 @@ pub enum EngineCall {
         args: RunArgs,
     },
     Cancel {
+        run_id: String,
+    },
+    /// Sends `message`, the message editor's text, into the open stream of an interactive run:
+    /// one message, or each item of an array. A bad message fails this call, not the stream.
+    StreamSend {
+        run_id: String,
+        message: String,
+    },
+    /// Half-closes the open stream of an interactive run: End streaming.
+    StreamClose {
         run_id: String,
     },
     /// The declared methods; with a node, also those of its own `schema.location` when it is
@@ -383,6 +416,17 @@ pub enum EngineCall {
         node_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<RequestDraft>,
+        /// Resolves the server's address of a request that uses reflection.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// The methods the server of a request that uses reflection serves, as `MethodChoices` with
+    /// `reflection` set: asked through `args` as Send would resolve them, draft included, no
+    /// script run. The answer is the engine process's cache (D19) unless `fresh` asks again.
+    ReflectMethods {
+        args: RunArgs,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
     },
     /// What Send or `preman lint` would find wrong in `text`, read as `check` says: the editor
     /// underlines it while the text is still being typed. `check`, not `kind`: `kind` is the tag.

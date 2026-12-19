@@ -3,6 +3,7 @@
 //! so there is one definition of their shape and the fixture
 //! `crates/preman-protocol/fixtures/run-events.jsonl` checks it.
 
+use crate::outcome::GrpcCallHeading;
 use crate::wire;
 use indexmap::IndexMap;
 use preman_scripts::sandbox::{ConsoleLine, SideRequestRecord};
@@ -19,6 +20,17 @@ pub use crate::wire::{
 pub trait RunEventSink: Send + Sync {
     fn run_id(&self) -> &str;
     fn emit(&self, event: RunEvent);
+
+    /// Whether an HTTP response may reach this sink in parts, which lifts the exchange timeout
+    /// once the head is read (record 052). A sink that only watches for gRPC messages says no, so
+    /// a caller that had no sink before keeps its timeout as a hard ceiling.
+    fn streams_http(&self) -> bool {
+        true
+    }
+
+    /// A gRPC stream on `node_id` is about to open. A terminal names the call here, above the
+    /// messages it prints as they arrive, rather than after them with the outcome.
+    fn grpc_stream_opening(&self, _node_id: &str, _call: &GrpcCallHeading) {}
 }
 
 /// `flattenHeaders`: a header map as ordered pairs, a repeated header once per value.

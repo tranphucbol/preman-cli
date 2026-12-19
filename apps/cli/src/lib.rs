@@ -17,6 +17,7 @@ pub mod progress;
 pub mod prompt;
 pub mod render;
 pub mod reporters;
+pub mod stream;
 pub mod text;
 
 use std::ffi::OsString;

@@ -3734,14 +3734,15 @@ ${frames}` : value.message;
   };
   const makeGrpcResponse = (info) => {
     const { expect, makeHeaderList, makeMessageList } = loadChai();
-    const messages = makeMessageList(info.response === undefined ? [] : [{ data: info.response, timestamp: new Date }]);
+    const received = info.messages ?? (info.response === undefined ? [] : [info.response]);
+    const messages = makeMessageList(received.map((data) => ({ data, timestamp: new Date })));
     const metadata = makeHeaderList(info.metadata);
     const response = {
       code: info.code,
       status: info.codeName,
       message: info.message,
       responseTime: info.durationMs,
-      responseSize: byteLength(info.response),
+      responseSize: byteLength(info.messages ?? info.response),
       metadata,
       headers: metadata,
       trailers: makeHeaderList(info.trailers),

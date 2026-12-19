@@ -40,9 +40,9 @@ pub use dialog::{DialogAnswer, DialogAsk};
 pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
     EngineResponse, FieldEdit, FieldKind, FieldShape, MessageFields, MessageShape, MethodChoice, MethodChoices,
-    MethodSource, NodeDocument, PathStep, ProblemSeverity, ProtoOrigin, RequestDraft, SchemaDescription, SchemaFailure,
-    SchemaHealth, TextKind, TextPreview, TextProblem, VariableBinding, VariableLayer, VariableScope, VariableView,
-    VariableWrite,
+    MethodSource, NodeDocument, PathStep, ProblemSeverity, ProtoOrigin, ReflectionSource, RequestDraft,
+    SchemaDescription, SchemaFailure, SchemaHealth, TextKind, TextPreview, TextProblem, VariableBinding, VariableLayer,
+    VariableScope, VariableView, VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{
@@ -425,10 +425,61 @@ mod tests {
         let call = EngineCall::MessageShape {
             node_id: "payment/Echo".to_owned(),
             draft: None,
+            environment: None,
         };
         let text = serde_json::to_string(&call).unwrap();
         assert_eq!(text, r#"{"kind":"message-shape","nodeId":"payment/Echo"}"#);
         assert_eq!(serde_json::from_str::<EngineCall>(&text).unwrap(), call);
+    }
+
+    #[test]
+    fn given_a_reflect_methods_call_when_serialised_then_it_has_the_wire_shape() {
+        let mut args = RunArgs::new("payment/Echo");
+        args.environment = Some(Some("dev".to_owned()));
+        let call = EngineCall::ReflectMethods { args, fresh: true };
+        let text = serde_json::to_string(&call).unwrap();
+        assert_eq!(
+            text,
+            r#"{"kind":"reflect-methods","args":{"nodeId":"payment/Echo","environment":"dev"},"fresh":true}"#
+        );
+        assert_eq!(serde_json::from_str::<EngineCall>(&text).unwrap(), call);
+        let cached = r#"{"kind":"reflect-methods","args":{"nodeId":"payment/Echo"}}"#;
+        assert_eq!(
+            serde_json::from_str::<EngineCall>(cached).unwrap(),
+            EngineCall::ReflectMethods {
+                args: RunArgs::new("payment/Echo"),
+                fresh: false
+            }
+        );
+    }
+
+    #[test]
+    fn given_reflected_choices_when_serialised_then_the_reflection_rides_with_them() {
+        let choices = MethodChoices {
+            methods: Vec::new(),
+            warnings: Vec::new(),
+            protos: Vec::new(),
+            reflection: Some(ReflectionSource {
+                authority: "127.0.0.1:50051".to_owned(),
+                failure: Some(SchemaFailure {
+                    message: "server reflection failed: 12 UNIMPLEMENTED".to_owned(),
+                    details: vec!["the server may not serve reflection; declare a .proto instead".to_owned()],
+                    location: None,
+                    suggestion: None,
+                }),
+            }),
+        };
+        let text = serde_json::to_string(&choices).unwrap();
+        assert_eq!(
+            text,
+            r#"{"methods":[],"warnings":[],"reflection":{"authority":"127.0.0.1:50051","failure":{"message":"server reflection failed: 12 UNIMPLEMENTED","details":["the server may not serve reflection; declare a .proto instead"]}}}"#
+        );
+        assert_eq!(serde_json::from_str::<MethodChoices>(&text).unwrap(), choices);
+        let declared = r#"{"methods":[],"warnings":[]}"#;
+        assert_eq!(
+            serde_json::from_str::<MethodChoices>(declared).unwrap().reflection,
+            None
+        );
     }
 
     #[test]
@@ -612,6 +663,32 @@ mod tests {
     }
 
     #[test]
+    fn given_an_open_stream_when_a_message_is_sent_or_the_stream_closed_then_the_calls_name_the_run() {
+        let send = EngineCall::StreamSend {
+            run_id: "run-3".to_owned(),
+            message: "{}".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&send).unwrap(),
+            r#"{"kind":"stream-send","runId":"run-3","message":"{}"}"#
+        );
+        let close = EngineCall::StreamClose {
+            run_id: "run-3".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&close).unwrap(),
+            r#"{"kind":"stream-close","runId":"run-3"}"#
+        );
+        let mut args = RunArgs::new("a");
+        assert_eq!(serde_json::to_string(&args).unwrap(), r#"{"nodeId":"a"}"#);
+        args.interactive = true;
+        assert_eq!(
+            serde_json::to_string(&args).unwrap(),
+            r#"{"nodeId":"a","interactive":true}"#
+        );
+    }
+
+    #[test]
     fn given_a_schema_description_when_round_tripped_then_absent_parts_stay_out() {
         let call = EngineRequest {
             id: 5,
@@ -633,6 +710,7 @@ mod tests {
             declared: true,
             fallback: false,
             methods: Vec::new(),
+            request_streams: Vec::new(),
             failure: Some(SchemaFailure {
                 message: "failed to load /w/echo.proto: 4:9: expected a name".to_owned(),
                 details: Vec::new(),

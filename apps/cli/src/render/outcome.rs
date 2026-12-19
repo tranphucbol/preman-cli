@@ -10,8 +10,8 @@ use preman_protobuf::jsval::js_trim;
 use preman_report::{origin_tag, to_fixed};
 use preman_runner::outcome::KafkaRunOutcome;
 use preman_runner::{
-    BailReason, GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, ItemStatus,
-    RunOutcome,
+    BailReason, GroupRunItem, GroupRunOutcome, GrpcCallHeading, GrpcRunOutcome, HttpRunOutcome,
+    ItemStatus, RunOutcome,
 };
 use preman_scripts::send::HeaderValue;
 use preman_scripts::tests::{TestResult, TestStatus, count_tests};
@@ -25,6 +25,8 @@ use crate::text::{js_sorted, pad_end, slice_utf16, utf16_len};
 const REDACTED_HEADERS: [&str; 4] = ["authorization", "cookie", "set-cookie", "x-csrf-token"];
 const REDACT_KEEP: usize = 8;
 const NO_RESPONSE_LABEL: &str = "no response";
+const MESSAGE_NOUN: &str = "message";
+const MESSAGES_NOUN: &str = "messages";
 const JSON_INDENT: usize = 2;
 const BAIL_FLAG_LINE: &str = "stopped early: --bail";
 const ABORT_FALLBACK: &str = "an inherited script failed";
@@ -112,17 +114,38 @@ fn ms_label(duration_ms: f64) -> String {
     format!("{}ms", to_fixed(duration_ms, 0))
 }
 
+/// ` · N messages` after a stream's status; nothing for a unary call.
+fn message_count(outcome: &GrpcRunOutcome) -> String {
+    outcome.stream.as_ref().map_or_else(String::new, |stream| {
+        let noun = if stream.received == 1 {
+            MESSAGE_NOUN
+        } else {
+            MESSAGES_NOUN
+        };
+        format!(" · {} {noun}", stream.received)
+    })
+}
+
 fn grpc_status_label(outcome: &GrpcRunOutcome, exit: Exit, ms: &str) -> String {
+    let count = message_count(outcome);
+    if outcome
+        .stream
+        .as_ref()
+        .is_some_and(|stream| stream.cancelled)
+    {
+        let label = format!("■ {}{count}", outcome.invoke.code_name);
+        return format!("{} {}", yellow(&label), dim(ms));
+    }
     if !outcome.invoke.ok {
         return format!(
             "{} {}",
-            red(&format!("✗ {}", outcome.invoke.code_name)),
+            red(&format!("✗ {}{count}", outcome.invoke.code_name)),
             dim(ms)
         );
     }
     let label = match &outcome.return_code {
-        None => "OK".to_string(),
-        Some(code) => format!("OK / {code}"),
+        None => format!("OK{count}"),
+        Some(code) => format!("OK / {code}{count}"),
     };
     if exit == Exit::Ok {
         format!("{} {}", green(&format!("✓ {label}")), dim(ms))
@@ -395,11 +418,16 @@ fn kafka_message_lines(message: &Value, out: &mut Vec<String>) {
 }
 
 fn grpc_response_lines(outcome: &GrpcRunOutcome, verbose: bool, out: &mut Vec<String>) {
-    if !outcome.invoke.ok {
+    let cancelled = outcome
+        .stream
+        .as_ref()
+        .is_some_and(|stream| stream.cancelled);
+    if !outcome.invoke.ok && !cancelled {
         if !outcome.invoke.message.is_empty() {
             out.push(red(&outcome.invoke.message));
         }
-    } else {
+    } else if outcome.stream.is_none() {
+        // A stream's messages were printed as they arrived.
         out.push(colorize_json(outcome.invoke.response.as_ref()));
     }
     if !verbose {
@@ -459,21 +487,34 @@ fn path_and_search(raw: &str) -> String {
     }
 }
 
+/// The two lines naming a gRPC call: path and method, then target and schema.
+pub fn grpc_header_lines(call: &GrpcCallHeading) -> Vec<String> {
+    let tls = if call.target.tls { "tls" } else { "plaintext" };
+    vec![
+        format!(
+            "{}  {}  {}",
+            bold(&call.path),
+            dim("→"),
+            cyan(&call.method_path)
+        ),
+        dim(&format!(
+            "target {} [{tls}] ({}) · schema {}",
+            call.target.authority,
+            call.target.source,
+            call.schema_source.name()
+        )),
+    ]
+}
+
 fn header_lines(outcome: &RunOutcome) -> Vec<String> {
     let path = &outcome.report().entry.path;
     match outcome {
-        RunOutcome::Grpc(grpc) => {
-            let tls = if grpc.target.tls { "tls" } else { "plaintext" };
-            vec![
-                format!("{}  {}  {}", bold(path), dim("→"), cyan(&grpc.method_path)),
-                dim(&format!(
-                    "target {} [{tls}] ({}) · schema {}",
-                    grpc.target.authority,
-                    grpc.target.source,
-                    grpc.schema_source.name()
-                )),
-            ]
-        }
+        RunOutcome::Grpc(grpc) => grpc_header_lines(&GrpcCallHeading {
+            path: path.clone(),
+            method_path: grpc.method_path.clone(),
+            target: grpc.target.clone(),
+            schema_source: grpc.schema_source,
+        }),
         RunOutcome::Kafka(kafka) => {
             let tls = if kafka.tls { "tls" } else { "plaintext" };
             let method = if kafka.consumer {
@@ -520,8 +561,25 @@ fn saved_line(saved: &IndexMap<String, String>, saved_to: Option<&str>) -> Optio
 
 /// The human-facing report for a completed run.
 pub fn render_outcome(outcome: &RunOutcome, verbose: bool) -> String {
+    render_outcome_lines(outcome, verbose, header_lines(outcome))
+}
+
+/// `preman run`'s report of one request. A stream's heading was printed when it opened, above
+/// its messages (`StreamPrinter`, which stands in front of every human reporter), so it is not
+/// printed again below them.
+pub fn render_run_outcome(outcome: &RunOutcome, verbose: bool) -> String {
+    let headed = matches!(outcome, RunOutcome::Grpc(grpc) if grpc.stream.is_some());
+    let header = if headed {
+        Vec::new()
+    } else {
+        header_lines(outcome)
+    };
+    render_outcome_lines(outcome, verbose, header)
+}
+
+fn render_outcome_lines(outcome: &RunOutcome, verbose: bool, header: Vec<String>) -> String {
     let report = outcome.report();
-    let mut lines = header_lines(outcome);
+    let mut lines = header;
     if verbose {
         for (field, source) in &report.tls_sources {
             lines.push(dim(&format!("cert {field} ← {source}")));
@@ -578,6 +636,9 @@ fn item_status_text(outcome: &RunOutcome, status: ItemStatus) -> String {
     };
     match outcome {
         RunOutcome::Grpc(grpc) => {
+            if grpc.stream.as_ref().is_some_and(|stream| stream.cancelled) {
+                return yellow(&grpc.invoke.code_name);
+            }
             if !grpc.invoke.ok {
                 return red(&grpc.invoke.code_name);
             }

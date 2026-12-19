@@ -99,7 +99,7 @@ code, each naming the ADRs it came from.
 | [083](083-npm-ships-one-unscoped-package.md)                               | npm ships one unscoped package with every binary                                           |
 | [084](084-a-requests-proto-is-its-schema-location.md)                      | A request's proto is its `schema.location`; declarations are a catalogue                   |
 | [085](085-proto-failures-say-where.md)                                     | A `.proto` failure says where; `run` says how to fix a missing one                         |
-| [086](086-an-import-warning-quotes-the-error-a-send-raises.md)             | A grpcurl import with no `-proto` quotes the error a send raises                           |
+| [086](086-an-import-warning-quotes-the-error-a-send-raises.md)             | A grpcurl import with no `-proto` quotes the error a send raises (superseded by 129)       |
 | [087](087-protos-in-the-workspace-stay-relative.md)                        | Protos in the workspace stay relative, links are opt-in, and a link is compiled when made  |
 | [088](088-the-requests-proto-is-shown-in-the-method-bar.md)                | A request's proto is shown in the method bar, and the engine describes it                  |
 | [089](089-the-cli-names-a-proto-for-one-run.md)                            | The CLI names a proto for one run, compiles the declared ones, and lints the method        |
@@ -141,6 +141,9 @@ code, each naming the ADRs it came from.
 | [125](125-the-page-budget-takes-the-mock-pane.md)                          | The page budget takes the mock server's pane                                               |
 | [126](126-code-mocks-run-postmans-scripts-in-the-sandbox.md)               | Code mocks run Postman's scripts in preman's sandbox                                       |
 | [127](127-the-wasm-budget-takes-the-code-mock-pane.md)                     | The page budgets take the code mock pane                                                   |
+| [128](128-a-grpc-stream-is-a-request-whose-messages-are-frames.md)         | A gRPC stream is a request whose messages are frames                                       |
+| [129](129-server-reflection-is-asked-at-run-time-and-never-written.md)     | Server reflection is asked at run time and never written                                   |
+| [130](130-the-page-budget-takes-grpc-streams.md)                           | The page budget takes gRPC streams                                                         |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -303,7 +306,8 @@ rest is deliberately not new: it writes through 033's own shaping functions so a
 a migrated one cannot be told apart, it declares a pasted `-proto` through 038's link because a
 person confirming one named plan is exactly the case 038 drew the line for, and it declines to
 invent the descriptor 006 forbids inventing — which is why a reflection-only paste is written
-knowingly unrunnable and says so twice, once at import and once at send. The costs it states are
+knowingly unrunnable and says so twice, once at import and once at send, until 129 made it a
+reflected request. The costs it states are
 the two it cannot argue away: one command per paste, because the protocol has one `nodeId`, and a
 pasted credential written where it was pasted, because every place to move it to is a guess.
 
@@ -582,7 +586,8 @@ a missing import names the file it probably meant, and `run` gives a missing `sc
 `lint`'s hint. The recordings stay; the new text is kept as known differences beside them.
 
 086 came from the same review: a grpcurl paste with no `-proto` warned of an error a send never
-raises, and now quotes `no usable schema for`, kept as known differences the way 085 keeps its own.
+raises, and now quotes `no usable schema for`, kept as known differences the way 085 keeps its own. 129
+supersedes it: that paste now imports as a reflected request, with no warning.
 
 087 is that review's item 5. It supersedes 038's uniform rule in part: a proto in the workspace's
 own checkout is declared relative and needs no link, a link is opt-in for it, a link's root is
@@ -766,5 +771,22 @@ start and do not run. Calls into one code mock run one at a time, which Postman'
 
 127 raises the wasm line to 5 MiB for the code mock pane, which put the wasm 81 KB over
 4.5 MiB, and the whole page to 5.75 MiB, which the Kafka merge put 1.4 KB over 5.5 MiB.
+
+128 runs server, client and bidi gRPC methods from the same request file, the method's descriptor
+saying which kind it is. A client or bidi request's `message.content` may be an array, sent in
+order and then half-closed; each message is a frame on 052's wire, the body is the received
+messages as a capped array, as 124 caps a Kafka read, and `onMessage` runs once per received
+message. The CLI's deadline covers the whole call and the window's only the wait for headers, so a
+stream a person is typing into is not cut off; a cancelled stream is a finished one. The cost is a
+file with an array that Postman opens and cannot send as a stream.
+
+129 asks the server for a request's schema by reflection, when `schema.source` is `reflection` or
+the run says `--reflect`, with the request's own metadata and auth. The answer is cached in memory
+and never written, so 006 stands. It supersedes 086, whose warning was for a grpcurl paste with no
+`-proto` that could not run: such a paste now imports as a reflected request. The spelling
+`source: reflection` is a guess at Postman's.
+
+130 raises the whole page to 6.25 MiB. `main` was already 19 KB over 5.75 MiB before gRPC streams
+reached the window, and they add 12 KB of wasm. The wasm line holds at 5 MiB.
 
 `TEMPLATE.md` is the shape of a new one.

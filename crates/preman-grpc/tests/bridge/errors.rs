@@ -17,9 +17,10 @@ use preman_grpc::{auth, call, message, schema, target};
 
 const ERRORS: &str = include_str!("../errors.jsonl");
 /// Rows preman now answers differently on purpose: each names its line in `errors.jsonl` and the
-/// fields of `error` it replaces, and passes only with those.
+/// fields of `error` it replaces, and passes only with those. An `error` of `null` is a call that
+/// no longer fails at all.
 const KNOWN_DIFFS: &str = include_str!("../errors-known-diffs.jsonl");
-const KNOWN_DIFF_COUNT: usize = 2;
+const KNOWN_DIFF_COUNT: usize = 5;
 const LIBRARY_TEXT: [&str; 2] = [
     "failed to load embedded methodDescriptor: ",
     "failed to load ",
@@ -58,11 +59,12 @@ fn run(name: &str, args: &[Value]) -> Result<(), PremanError> {
         "resolveMethod" => {
             let dirs = super::include_dirs(&options["includeDirs"]);
             let location = super::optional_string(&options["schemaLocation"]);
+            let method_path = js_string(&options["methodPath"]);
             schema::resolve_method(&schema::ResolveMethodOptions {
                 request_file_path: &js_string(&options["requestFilePath"]),
                 schema_location: location.as_deref(),
                 method_descriptor: super::optional(&options["methodDescriptor"]),
-                method_path: &js_string(&options["methodPath"]),
+                method_path: &method_path,
                 include_dirs_for: &|_| dirs.clone(),
                 prefer_descriptor: flag(options, "preferDescriptor"),
             })
@@ -106,6 +108,16 @@ fn given_each_recorded_failure_when_replayed_then_message_details_and_exit_code_
         let name = row["fn"].as_str().unwrap_or_default();
         let args = row["args"].as_array().cloned().unwrap_or_default();
         let mut expected = row["error"].clone();
+        if let Some(Value::Null) = known.get(&(index + 1)) {
+            assert!(
+                run(name, &args).is_ok(),
+                "a known difference that still fails: line {}",
+                index + 1
+            );
+            known_used += 1;
+            checked += 1;
+            continue;
+        }
         if let Some(Value::Object(accepted)) = known.get(&(index + 1)) {
             assert_ne!(
                 accepted

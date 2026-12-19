@@ -50,10 +50,12 @@ names, the way `grpcurl` reads it; the file it finds is declared and becomes `sc
 import's **Protos** section lists what it declares. A `-proto` that is not on this machine is
 written as given and not declared, with a warning that names `preman protos link`.
 
-A paste with no `-proto` relies on gRPC server reflection, which `preman` does not do. It is still
-imported — the target, metadata, and message are worth keeping — and it says so at import time and
-again when the run reaches schema resolution. `preman run <request> --proto <file>` sends it against
-a local `.proto` without writing anything.
+A paste with no `-proto` relies on gRPC server reflection, as `grpcurl` does, and is written with
+`schema: {source: reflection}`: the request asks its server for the schema each time it runs. `-H`,
+`-rpc-header` and `-reflect-header` all become metadata, which preman sends on the reflection call
+too, and `-use-reflection` is dropped as already meant. `preman run <request> --proto <file>` sends
+it against a local `.proto` instead, without writing anything. See
+[Server reflection](protos.md#server-reflection).
 
 The desktop app does the same from the sidebar header's import button, **File ▸ Import from cURL or
 grpcurl…**, a group's context menu, or the command palette. The dialog pre-fills itself from the
@@ -93,8 +95,10 @@ so it reports what it resolved and leaves the judgement to you.
 A gRPC request comes out as a `grpcurl` with the `-proto` and `-import-path` flags it needs. Those
 are paths on this machine, which is warned; a request resolved from an embedded descriptor has no
 `.proto` to name at all, so the command is printed with the schema listed as missing and a warning
-that it will not run as written. A script that would read the response messages is listed for what
-it is:
+that it will not run as written. A request that uses server reflection is printed with no `-proto`,
+since `grpcurl` reflects by default. The messages of a client or bidirectional stream go in one
+`-d`, separated by spaces (`-d '{"text":"a"} {"text":"b"}'`), which `grpcurl` reads as a stream. A
+script that would read the response messages is listed for what it is:
 
 ```text
   Not in this command
