@@ -51,6 +51,10 @@ pub struct Choice {
     pub detail: Option<String>,
     /// Colours drawn at the row's end, so a row previews what picking it paints.
     pub swatches: Vec<String>,
+    /// A mark before the label, on the trigger too: a database's logo.
+    pub mark: Option<Element>,
+    /// A faint mono word at the row's end, in the list only: what picking it sets besides.
+    pub end: Option<String>,
 }
 
 impl Choice {
@@ -63,6 +67,8 @@ impl Choice {
             icon: None,
             detail: None,
             swatches: Vec::new(),
+            mark: None,
+            end: None,
         }
     }
 
@@ -232,6 +238,9 @@ pub fn Select(
     /// `filter`: the open list starts with a field that narrows it, for lists too long to scan.
     #[props(default)]
     filter: bool,
+    /// What the trigger shows while no row is chosen.
+    #[props(default)]
+    placeholder: Option<Element>,
     on_change: EventHandler<String>,
 ) -> Element {
     let mut trigger = use_signal(|| None::<web_sys::Element>);
@@ -325,6 +334,12 @@ pub fn Select(
             },
             // A full-width trigger keeps the chevron at its end, where the list's tick and
             // swatches sit, rather than straight after a short value.
+            if shown.is_none() && let Some(placeholder) = placeholder {
+                span { class: "pointer-events-none flex min-w-0 items-center gap-1.5 text-ink-faint {grow}", {placeholder} }
+            }
+            if let Some(mark) = shown.as_ref().and_then(|choice| choice.mark.clone()) {
+                span { class: "pointer-events-none flex shrink-0 items-center", {mark} }
+            }
             span { class: "pointer-events-none flex min-w-0 items-baseline gap-1.5 {grow}",
                 span { class: "truncate {shown.as_ref().map_or(\"\", |choice| choice.class)}",
                     {shown.as_ref().map(|choice| choice.label.clone()).unwrap_or_default()}
@@ -545,11 +560,17 @@ fn SelectList(
                         if let Some(icon) = choice.icon {
                             {glyph(icon, ICON_SIZE, "")}
                         }
+                        if let Some(mark) = choice.mark.clone() {
+                            span { class: "-mr-2 flex shrink-0 items-center", {mark} }
+                        }
                         span { class: "flex min-w-0 items-baseline gap-1.5",
                             span { class: "shrink-0 {choice.class}", "{choice.label}" }
                             if let Some(detail) = choice.detail {
                                 span { class: "{DETAIL} truncate", {detail} }
                             }
+                        }
+                        if let Some(end) = choice.end.clone() {
+                            span { class: "ml-auto {DETAIL} font-mono", {end} }
                         }
                         if !choice.swatches.is_empty() {
                             span { aria_hidden: "true", class: SWATCHES,

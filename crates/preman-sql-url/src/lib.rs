@@ -252,6 +252,12 @@ impl UrlParts {
         url
     }
 
+    /// Drops the query, its `?` included.
+    pub fn clear_params(&mut self) {
+        self.params.clear();
+        self.query = false;
+    }
+
     /// The url with a literal password shown as [`MASKED_PASSWORD`]; a `{{token}}` password stays.
     pub fn masked(&self) -> String {
         if self.password.is_empty() || token_name(&self.password).is_some() {

@@ -670,7 +670,7 @@ pub enum EngineCall {
         commit: bool,
     },
     /// Every connection read in `environment`, for the sidebar and the picker: a
-    /// `Vec<ConnectionPlace>` (record 133).
+    /// `Vec<ConnectionPlace>` (record 134).
     SqlConnectionPlaces {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         environment: Option<String>,
@@ -711,11 +711,19 @@ pub enum EngineCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         environment: Option<String>,
     },
-    /// Moves the connection's literal password into the personal `environment` and writes its
-    /// `{{variable}}` in the url; the answer is the variable's name.
+    /// Moves the literal password of `url`, the url the tab of `name` holds, into the personal
+    /// `environment`: a [`crate::connection::MovedPassword`], whose url the tab writes back.
     SqlConnectionMovePassword {
         name: String,
+        url: String,
         environment: String,
+    },
+    /// Where each `{{variable}}` of `url` takes its value in `environment`: a
+    /// `Vec<`[`crate::connection::VariableSource`]`>`.
+    SqlConnectionSources {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
     },
     /// Every node kind preman runs, as the palette and the inspector draw them: a
     /// `Vec<KindDescriptor>`.

@@ -18,12 +18,16 @@ pub enum SubTab {
     Settings,
     Variables,
     Yaml,
+    /// A connection's fields (record 133).
+    Connection,
+    /// The requests that reach a connection.
+    UsedBy,
 }
 
 pub const DEFAULT_SUB_TAB: SubTab = SubTab::Body;
 
 /// Every sub-tab under the id it persists as (`SUB_TABS` in `persist.ts`).
-const SUB_TAB_IDS: [(SubTab, &str); 8] = [
+const SUB_TAB_IDS: [(SubTab, &str); 10] = [
     (SubTab::Params, "params"),
     (SubTab::Auth, "auth"),
     (SubTab::Headers, "headers"),
@@ -32,6 +36,8 @@ const SUB_TAB_IDS: [(SubTab, &str); 8] = [
     (SubTab::Settings, "settings"),
     (SubTab::Variables, "variables"),
     (SubTab::Yaml, "yaml"),
+    (SubTab::Connection, "connection"),
+    (SubTab::UsedBy, "used-by"),
 ];
 
 impl SubTab {
@@ -201,12 +207,24 @@ impl Tabs {
         });
     }
 
+    /// A tab no catalog node holds, a connection's (record 133): opened and activated like a
+    /// node's, and kept by a catalog that does not list it.
+    pub fn open_document(&mut self, node_id: &str, title: &str, kind: DocumentKind) {
+        self.push_tab(node_id, title, kind);
+        self.active = Some(node_id.to_owned());
+        self.activations += 1;
+    }
+
     fn push(&mut self, node: &CatalogNode) {
-        if self.find(&node.id).is_none() {
+        self.push_tab(&node.id, &node.name, node.kind.into());
+    }
+
+    fn push_tab(&mut self, node_id: &str, title: &str, kind: DocumentKind) {
+        if self.find(node_id).is_none() {
             self.tabs.push(Tab {
-                node_id: node.id.clone(),
-                title: node.name.clone(),
-                kind: node.kind.into(),
+                node_id: node_id.to_owned(),
+                title: title.to_owned(),
+                kind,
                 sub_tab: DEFAULT_SUB_TAB,
                 script_phase: None,
                 body_view: BodyView::Edit,
@@ -422,6 +440,9 @@ impl Tabs {
     /// before the catalog brings the file's (record 100).
     pub fn retain_known(&mut self, find: impl Fn(&str) -> Option<String>) {
         for tab in &mut self.tabs {
+            if tab.kind == DocumentKind::Connection {
+                continue;
+            }
             match find(&tab.node_id) {
                 Some(name) => {
                     tab.title = name;

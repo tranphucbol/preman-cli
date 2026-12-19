@@ -130,21 +130,31 @@ fn given_a_request_naming_it_as_written_when_used_by_then_it_counts_in_any_envir
 }
 
 #[test]
-fn given_a_literal_password_when_moved_then_the_personal_environment_holds_it_as_written() {
+fn given_a_literal_password_when_moved_then_the_personal_environment_holds_it_and_the_url_names_it()
+{
     let clone = support::clone_of(FIXTURE_SQL_WS);
     let mut text = connections_file(&clone.root);
     text.push_str(ORDERS);
     write_connections(&clone.root, &text);
     let env = personal_environment(&clone.root, "qc", "  - key: other\n    value: x\n");
-    let variable = connections::move_password(&clone.root, "orders_db", Some("qc")).expect("moved");
-    assert_eq!(variable, "ordersPw");
-    let after = connections_file(&clone.root);
-    assert_eq!(after, text.replace("app:s3cr%40t@", "app:{{ordersPw}}@"));
-    let read = connections::read(&clone.root, "orders_db", Some("qc")).expect("read back");
+    let url = connections::read(&clone.root, "orders_db", None)
+        .expect("read")
+        .url;
+    let moved =
+        connections::move_password(&clone.root, "orders_db", &url, Some("qc")).expect("moved");
+    assert_eq!(moved.variable, "ordersPw");
     assert_eq!(
-        read.url,
+        moved.url,
         "mysql://app:{{ordersPw}}@orders-qc.db.internal:3306/orders?ssl-mode=VERIFY_IDENTITY"
     );
+    assert_eq!(
+        connections_file(&clone.root),
+        text,
+        "the tab writes the url back"
+    );
+    let sources = connections::sources(&clone.root, &moved.url, Some("qc")).expect("sources");
+    assert_eq!(sources[0].scope, Some("environment"));
+    assert!(sources[0].personal);
     let env_text = std::fs::read_to_string(env).expect("env");
     assert!(env_text.contains("key: ordersPw"), "{env_text}");
     assert!(env_text.contains("value: s3cr%40t"), "{env_text}");
@@ -156,8 +166,13 @@ fn given_a_shared_environment_when_moving_a_password_then_it_is_refused() {
     let mut text = connections_file(&clone.root);
     text.push_str(ORDERS);
     write_connections(&clone.root, &text);
-    let error =
-        connections::move_password(&clone.root, "orders_db", Some("local")).expect_err("shared");
+    let error = connections::move_password(
+        &clone.root,
+        "orders_db",
+        "mysql://app:s3cr%40t@orders-qc.db.internal:3306/orders",
+        Some("local"),
+    )
+    .expect_err("shared");
     assert_eq!(
         error.message,
         "environment \"local\" is shared, so it goes into git too"
@@ -203,6 +218,21 @@ fn given_a_closed_port_when_tested_then_the_cause_reads_under_the_message() {
     );
     assert!(test.detail.is_some());
     assert_eq!(test.field, None);
+}
+
+#[test]
+fn given_a_url_with_a_query_when_tested_then_where_it_reached_leaves_the_query_off() {
+    let clone = support::clone_of(FIXTURE_SQL_WS);
+    let test = connections::test(
+        &clone.root,
+        "postgres://app:pw@127.0.0.1:1/ledger?sslmode=disable",
+        None,
+    )
+    .expect("test");
+    assert_eq!(
+        test.reached.as_deref(),
+        Some("postgres://app:•••••@127.0.0.1:1/ledger")
+    );
 }
 
 #[test]

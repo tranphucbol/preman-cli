@@ -9,6 +9,7 @@ pub mod cli;
 pub mod code_mock;
 pub mod command;
 pub mod comments;
+pub mod connection;
 pub mod destination;
 pub mod flow;
 pub mod flow_tree;

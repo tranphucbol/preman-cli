@@ -80,6 +80,7 @@ pub enum Section {
     Collections,
     Flows,
     Environments,
+    Connections,
     Agents,
     Mock,
 }
@@ -90,6 +91,7 @@ impl Section {
             Section::Collections => "collections",
             Section::Flows => "flows",
             Section::Environments => "environments",
+            Section::Connections => "connections",
             Section::Agents => "agents",
             Section::Mock => "mock",
         }
@@ -101,6 +103,7 @@ impl Section {
             Section::Collections => sections.collections,
             Section::Flows => sections.flows,
             Section::Environments => sections.environments,
+            Section::Connections => sections.connections,
             Section::Agents => sections.agents,
             Section::Mock => sections.mock,
         }
@@ -113,6 +116,7 @@ impl Section {
             Section::Collections => &mut sections.collections,
             Section::Flows => &mut sections.flows,
             Section::Environments => &mut sections.environments,
+            Section::Connections => &mut sections.connections,
             Section::Agents => &mut sections.agents,
             Section::Mock => &mut sections.mock,
         };

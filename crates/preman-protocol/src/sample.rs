@@ -312,6 +312,32 @@ pub fn sql_connection_test(url: &str) -> crate::connection::ConnectionTest {
     }
 }
 
+/// The sample moves no file: the url with the variable in the password's place.
+pub fn sql_moved_password(name: &str, url: &str) -> crate::connection::MovedPassword {
+    let variable = crate::connection::url::password_variable(name);
+    let url = match crate::connection::url::parse(url) {
+        Some(mut parts) => {
+            parts.password = format!("{{{{{variable}}}}}");
+            parts.compose()
+        }
+        None => url.to_owned(),
+    };
+    crate::connection::MovedPassword { variable, url }
+}
+
+/// In the sample every variable of a url is set in the environment, which is personal.
+pub fn sql_connection_sources(url: &str, environment: Option<&str>) -> Vec<crate::connection::VariableSource> {
+    crate::connection::url::token_names(url)
+        .into_iter()
+        .map(|token| crate::connection::VariableSource {
+            token,
+            scope: environment.map(|_| "environment".to_owned()),
+            environment: environment.map(str::to_owned),
+            personal: environment.is_some(),
+        })
+        .collect()
+}
+
 /// Every kind the engine runs, as `flow-kinds` answers.
 pub fn flow_kinds() -> Vec<crate::flow::KindDescriptor> {
     serde_json::from_str(FLOW_KINDS).unwrap_or_default()

@@ -63,6 +63,13 @@ const OVERLAY_CLASS: &str = "pointer-events-none absolute inset-0 flex select-no
 /// The editor's token colour, at the weight a background can carry.
 const PILL_STYLE: &str = "background-color: color-mix(in oklab, var(--syntax-template) 22%, transparent)";
 const PILL_CLASS: &str = "rounded-sm";
+
+/// `{{name}}` in a sentence, painted the way a field paints it.
+pub fn token_pill(name: &str) -> Element {
+    rsx! {
+        span { class: "{PILL_CLASS} px-0.5 font-mono text-ink", style: PILL_STYLE, "{{{{{name}}}}}" }
+    }
+}
 /// What ties a painted pill back to the offset it was painted for; `TokenOverlay` writes it.
 const PILL_OFFSET_ATTR: &str = "data-token-from";
 const ESCAPE: &str = "Escape";

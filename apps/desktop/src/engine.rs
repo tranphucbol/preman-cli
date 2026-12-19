@@ -196,8 +196,11 @@ impl Engine {
             EngineCall::SqlConnectionUsedBy { .. } => {
                 EngineResponse::ok(id, &Vec::<protocol::connection::ConnectionUse>::new())
             }
-            EngineCall::SqlConnectionMovePassword { name, .. } => {
-                EngineResponse::ok(id, &protocol::connection::url::password_variable(&name))
+            EngineCall::SqlConnectionMovePassword { name, url, .. } => {
+                EngineResponse::ok(id, &sample::sql_moved_password(&name, &url))
+            }
+            EngineCall::SqlConnectionSources { url, environment } => {
+                EngineResponse::ok(id, &sample::sql_connection_sources(&url, environment.as_deref()))
             }
             EngineCall::Variables { environment, .. } => {
                 EngineResponse::ok(id, &sample::variables(environment.as_deref()))

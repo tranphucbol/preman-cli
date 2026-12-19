@@ -259,6 +259,18 @@ pub fn delete(root: &str, name: &str) -> Result<(), PremanError> {
 }
 
 /// The url field a failure of `code` points at, and the variable that fills it in `url`.
+/// Where the test went, password masked: the TLS facts read on their own row, so the query that
+/// asked for them is left off.
+fn where_reached(resolved: &str) -> String {
+    parse(resolved).map_or_else(
+        || masked(resolved),
+        |mut parts| {
+            parts.clear_params();
+            parts.masked()
+        },
+    )
+}
+
 fn blamed(url: &str, code: Option<&str>, refused: bool) -> Option<(&'static str, String)> {
     let parts = parse(url)?;
     let credentials = code.is_some_and(|code| AUTH_CODES.iter().any(|auth| code.contains(auth)));
@@ -313,7 +325,7 @@ pub fn test(
         TEST_TIMEOUT_MS,
         Box::pin(std::future::pending()),
     ));
-    let reached = Some(masked(&resolved));
+    let reached = Some(where_reached(&resolved));
     Ok(match outcome.result {
         Ok(probe) => ConnectionTest {
             ok: true,
@@ -400,16 +412,24 @@ pub fn used_by(
     Ok(uses)
 }
 
-/// Writes the literal password of `name` into the active environment as `<name>Pw` and puts
-/// `{{<name>Pw}}` in the url; the answer is the variable's name. Only a personal environment
-/// takes it: a shared one goes into git like the connections file (record 061).
+/// A password moved out of a url: the variable that holds it now, and the url naming it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedPassword {
+    pub variable: String,
+    pub url: String,
+}
+
+/// Writes the literal password of `url`, the url the tab of `name` holds, into the active
+/// environment as `<name>Pw` and answers the url with `{{<name>Pw}}` in its place. The tab writes
+/// the url back like any edit of it. Only a personal environment takes the password: a shared one
+/// goes into git like the connections file (record 061).
 pub fn move_password(
     root: &str,
     name: &str,
+    url: &str,
     environment: Option<&str>,
-) -> Result<String, PremanError> {
-    let connections = load_connections(root)?;
-    let connection = connections.named(name)?;
+) -> Result<MovedPassword, PremanError> {
     let layers = layers(root, environment)?;
     let Some(env) = layers.env.as_ref() else {
         return Err(
@@ -424,13 +444,17 @@ pub fn move_password(
         ))
         .with_details(["select a personal environment, then move it"]));
     }
-    let Some(mut parts) = parse(&connection.url) else {
+    if name.trim().is_empty() {
+        return Err(PremanError::new("a connection needs a name")
+            .with_details(["name it, then move its password"]));
+    }
+    let Some(mut parts) = parse(url) else {
         return Err(PremanError::new(format!(
             "the url of \"{name}\" has no password preman can read"
         ))
         .with_details(["write it as scheme://user:password@host:port/database"]));
     };
-    if parts.password.is_empty() || token_name(&parts.password).is_some() {
+    if parts.password.is_empty() || !token_names(&parts.password).is_empty() {
         return Err(
             PremanError::new(format!("\"{name}\" has no password written in its url"))
                 .with_details(["only a literal password moves"]),
@@ -442,14 +466,22 @@ pub fn move_password(
         &[(variable.clone(), escape(&parts.password))],
     )?;
     parts.password = format!("{{{{{variable}}}}}");
-    file::save_connection(
-        root,
-        Some(name),
-        &Connection {
-            name: connection.name.clone(),
-            url: parts.compose(),
-            label: connection.label.clone(),
-        },
-    )?;
-    Ok(variable)
+    Ok(MovedPassword {
+        variable,
+        url: parts.compose(),
+    })
+}
+
+/// Where each `{{variable}}` of `url` takes its value in `environment`: the url a tab holds,
+/// saved or not.
+pub fn sources(
+    root: &str,
+    url: &str,
+    environment: Option<&str>,
+) -> Result<Vec<VariableSource>, PremanError> {
+    let layers = layers(root, environment)?;
+    Ok(token_names(url)
+        .iter()
+        .map(|token| source(&layers, &layers.store, &URL_SCOPES, token))
+        .collect())
 }

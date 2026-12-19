@@ -465,6 +465,13 @@ fn label(tab: &Tab, node: Option<&protocol::CatalogNode>) -> Element {
         (DocumentKind::Collection, _) => rsx! { {glyph(icons::COLLECTION, ICON_SIZE, "shrink-0 text-ink-dim")} },
         (DocumentKind::Folder, _) => rsx! { {glyph(icons::FOLDER, ICON_SIZE, "shrink-0 text-ink-dim")} },
         (DocumentKind::Flow, _) => rsx! { {glyph(icons::FLOW, ICON_SIZE, "shrink-0 text-ink-dim")} },
+        (DocumentKind::Connection, _) => {
+            let database = tab
+                .data()
+                .and_then(|data| crate::model::connection::Draft::of(&data).database())
+                .map(|database| database.slug());
+            crate::connections::database_mark(database)
+        }
         (_, Some(node)) => match verb(node) {
             Verb::Unsupported => {
                 rsx! { span { class: "shrink-0 font-mono text-2xs text-ink-faint", "{UNSUPPORTED_LABEL}" } }
@@ -478,9 +485,11 @@ fn label(tab: &Tab, node: Option<&protocol::CatalogNode>) -> Element {
         },
         (_, None) => rsx! {},
     };
+    // A connection's name is code, as the file writes it; a new one's title is a sentence.
+    let mono = tab.kind == DocumentKind::Connection && !crate::model::connection::is_new_tab(&tab.node_id);
     rsx! {
         {lead}
-        span { class: "truncate", "{tab.title}" }
+        span { class: if mono { "truncate font-mono" } else { "truncate" }, "{tab.title}" }
     }
 }
 

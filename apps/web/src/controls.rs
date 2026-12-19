@@ -230,7 +230,8 @@ impl Tone {
 ///
 /// `on_token` is present only where core interpolates the value: it paints `{{token}}`s as pills
 /// behind the text and reports the one clicked. `on_edit` reports every keystroke's text, for a
-/// caller that says whether there is something left to commit.
+/// caller that says whether there is something left to commit. `secret` masks what is typed, for
+/// a password written as it is.
 #[component]
 pub fn Field(
     value: String,
@@ -238,6 +239,7 @@ pub fn Field(
     label: String,
     #[props(default)] id: Option<String>,
     #[props(default)] mono: bool,
+    #[props(default)] secret: bool,
     #[props(default)] tone: Tone,
     #[props(default)] lead: Option<Element>,
     #[props(default)] on_token: Option<EventHandler<ClickedToken>>,
@@ -261,6 +263,7 @@ pub fn Field(
                 overlay_class: format!("{metrics} border-transparent"),
                 placeholder: placeholder.clone(),
                 label: label.clone(),
+                secret,
                 on_token,
                 on_edit,
                 on_commit,
@@ -291,6 +294,7 @@ fn FieldInput(
     overlay_class: String,
     placeholder: String,
     label: String,
+    #[props(default)] secret: bool,
     on_token: Option<EventHandler<ClickedToken>>,
     #[props(default)] on_edit: Option<EventHandler<String>>,
     on_commit: EventHandler<String>,
@@ -320,7 +324,7 @@ fn FieldInput(
         input {
             id,
             class: "{class}",
-            r#type: "text",
+            r#type: if secret { "password" } else { "text" },
             spellcheck: "false",
             autocomplete: "off",
             placeholder: "{placeholder}",

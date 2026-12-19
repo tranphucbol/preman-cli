@@ -76,8 +76,10 @@ describe("a SQL request against the shop's SQLite file", () => {
 
   it("givenTheConnectionPicker_whenOpened_thenItListsTheWorkspacesConnections", async () => {
     await $("#sql-connections").click();
-    await expect($("#sql-connection-list [data-connection='shop']")).toHaveText(expect.stringContaining("SQLite"));
-    await expect($("#sql-connection-list [data-connection='perf_db']")).toHaveText(expect.stringContaining("MySQL"));
+    await expect($("#sql-connection-list [data-connection='shop']")).toHaveText(expect.stringContaining("shop.db"));
+    await expect($("#sql-connection-list [data-connection='perf_db']")).toHaveText(
+      expect.stringContaining("perf.db.internal:3306"),
+    );
     await expect($("#sql-connection-list [data-connection='mysql']")).toBeDisplayed();
     await browser.keys("Escape");
     await expect($("#sql-connection-list")).not.toBeExisting();

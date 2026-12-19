@@ -90,6 +90,14 @@ pub enum Ask {
         status: Option<u16>,
         on_save: ExampleSave,
     },
+    /// A delete whose cost shows as a list: the SQL requests that stop running without the
+    /// connection (record 134). `body` is absent when nothing is listed.
+    Delete {
+        title: String,
+        body: Option<String>,
+        items: Vec<String>,
+        on_confirm: Rc<dyn Fn()>,
+    },
 }
 
 /// A question is the same question only when it is the same ask: its callbacks cannot compare.
@@ -106,7 +114,8 @@ impl Ask {
             | Self::Confirm { title, .. }
             | Self::Create { title, .. }
             | Self::GrpcRequest { title, .. }
-            | Self::Example { title, .. } => title,
+            | Self::Example { title, .. }
+            | Self::Delete { title, .. } => title,
         }
     }
 }
@@ -950,6 +959,13 @@ pub(crate) async fn commit_and_save(session: SessionStore, workspace: WorkspaceS
     let Some(tab) = workspace.tabs.peek().get(node_id).cloned() else {
         return true;
     };
+    if tab.kind == protocol::DocumentKind::Connection {
+        // A new connection is written even untouched: Save is what creates its entry.
+        if !tab.dirty() && !crate::model::connection::is_new_tab(node_id) {
+            return true;
+        }
+        return crate::connections::save(session, workspace, node_id).await;
+    }
     if !tab.dirty() {
         return true;
     }

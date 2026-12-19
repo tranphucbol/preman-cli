@@ -1,4 +1,4 @@
-//! What the engine answers about the connections of `.postman/connections.yaml` (record 133),
+//! What the engine answers about the connections of `.postman/connections.yaml` (record 134),
 //! mirroring `preman_api::connections`. The url's fields and their sync with the url are
 //! `preman-sql-url`, re-exported here so the page splits and composes a url without a round trip.
 
@@ -87,4 +87,12 @@ pub struct ConnectionUse {
     /// The variable it names the connection through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub through: Option<String>,
+}
+
+/// A password moved into a personal environment: the variable that holds it, and the url naming it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedPassword {
+    pub variable: String,
+    pub url: String,
 }

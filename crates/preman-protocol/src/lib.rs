@@ -201,6 +201,9 @@ pub enum DocumentKind {
     Environment,
     /// A flow: `data` is a [`flow::FlowDocument`].
     Flow,
+    /// One entry of `.postman/connections.yaml` (record 134): `data` holds its `name`, `label`
+    /// and `url`. The page reads and writes it through the `sql-connection-*` calls, not as a node.
+    Connection,
 }
 
 impl From<CatalogNodeKind> for DocumentKind {
