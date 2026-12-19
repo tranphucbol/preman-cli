@@ -1,7 +1,7 @@
 //! A SQL request as the editor reads and writes it, and its result as the grid paints it
 //! (record 131). Pure: no DOM, so the grid's arithmetic is tested without a window.
 
-use protocol::{FieldEdit, SqlConnection};
+use protocol::{FieldEdit, ResponseBody};
 use serde_json::Value;
 
 use crate::model::request::{edit, read_text, steps};
@@ -63,22 +63,26 @@ pub fn setting_path(key: &str) -> Vec<protocol::PathStep> {
     steps(&[SETTINGS, key])
 }
 
-/// The dialect a connection runs, for the chip in the bar: the listing's when the name is one
-/// of its entries, `None` for a name it lacks or one a variable fills.
-pub fn dialect_of<'a>(connections: &'a [SqlConnection], name: &str) -> Option<&'a str> {
-    connections
-        .iter()
-        .find(|connection| connection.name == name)
-        .and_then(|connection| connection.dialect.as_deref())
+/// The brands the engine names a database by (`preman_sql::Brand::slug`). Each is also the first
+/// word of the server label a run of it reports, read without case.
+pub const BRAND_SLUGS: [&str; 5] = ["mysql", "mariadb", "tidb", "postgres", "sqlite"];
+
+/// The brand a run's server label names: `TiDB v8.5.1` is `tidb`. The scheme cannot tell TiDB or
+/// MariaDB behind a `mysql://` url; the server can.
+pub fn brand_after_run(server: &str) -> Option<&'static str> {
+    let first = server.split_whitespace().next()?;
+    BRAND_SLUGS.into_iter().find(|slug| first.eq_ignore_ascii_case(slug))
 }
 
-pub fn dialect_label(dialect: &str) -> &'static str {
-    match dialect {
-        "mysql" => "MYSQL",
-        "postgres" => "POSTGRES",
-        "sqlite" => "SQLITE",
-        _ => "SQL",
+/// The server label of a finished SQL result. A preview cut short is not whole JSON, so a very
+/// wide result teaches nothing: the scheme's brand stays.
+pub fn server_of(body: &ResponseBody) -> Option<String> {
+    if body.truncated || body.content_type.as_deref() != Some(SQL_CONTENT_TYPE) {
+        return None;
     }
+    let value: Value = serde_json::from_str(&body.preview).ok()?;
+    let server = value.get("server")?.as_str()?;
+    (!server.is_empty()).then(|| server.to_owned())
 }
 
 /// How one cell reads in the grid.
@@ -261,16 +265,6 @@ fn text(value: Option<&Value>) -> String {
 mod tests {
     use super::*;
 
-    fn connection(name: &str, dialect: Option<&str>) -> SqlConnection {
-        SqlConnection {
-            name: name.to_owned(),
-            label: None,
-            dialect: dialect.map(str::to_owned),
-            brand: None,
-            url: String::new(),
-        }
-    }
-
     #[test]
     fn given_a_result_body_when_parsed_then_figures_align_right_and_null_reads_null() {
         let body = r#"{"server":"MySQL 8.4.13","columns":[{"name":"id","type":"BIGINT"},{"name":"total","type":"DECIMAL"},{"name":"note","type":"VARCHAR"}],"rows":[[1,"12.50",null],[2,"7.00","gift"]],"rowsAffected":null,"truncated":false,"transaction":"read-only"}"#;
@@ -315,12 +309,28 @@ mod tests {
     }
 
     #[test]
-    fn given_connections_when_a_name_is_looked_up_then_its_dialect_reads() {
-        let listed = [connection("orders", Some("mysql")), connection("dyn", None)];
-        assert_eq!(dialect_of(&listed, "orders"), Some("mysql"));
-        assert_eq!(dialect_of(&listed, "dyn"), None);
-        assert_eq!(dialect_of(&listed, "{{db}}"), None);
-        assert_eq!(dialect_label("postgres"), "POSTGRES");
+    fn given_a_tidb_server_label_when_read_then_the_brand_is_tidb() {
+        assert_eq!(brand_after_run("TiDB v8.5.1"), Some("tidb"));
+        assert_eq!(brand_after_run("MariaDB 11.4.2"), Some("mariadb"));
+        assert_eq!(brand_after_run("MySQL 8.4.13"), Some("mysql"));
+        assert_eq!(brand_after_run("Postgres 16.16"), Some("postgres"));
+        assert_eq!(brand_after_run("CockroachDB 24"), None);
+        assert_eq!(brand_after_run(""), None);
+    }
+
+    #[test]
+    fn given_a_whole_sql_body_when_read_then_its_server_reads() {
+        let body = |preview: &str, truncated: bool| ResponseBody {
+            preview: preview.to_owned(),
+            truncated,
+            content_type: Some(SQL_CONTENT_TYPE.to_owned()),
+            handle: String::new(),
+            byte_length: preview.len() as u64,
+        };
+        let whole = r#"{"columns":[],"rows":[],"server":"TiDB v8.5.1"}"#;
+        assert_eq!(server_of(&body(whole, false)).as_deref(), Some("TiDB v8.5.1"));
+        assert_eq!(server_of(&body(whole, true)), None);
+        assert_eq!(server_of(&body(r#"{"server":""}"#, false)), None);
     }
 
     #[test]
