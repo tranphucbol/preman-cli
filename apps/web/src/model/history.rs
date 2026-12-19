@@ -383,7 +383,21 @@ pub fn sent_line<'a>(sent: &'a SentRequest, target: Option<&'a str>) -> (&'a str
             },
             brokers.first().map_or("", String::as_str),
         ),
+        SentRequest::Sql { connection, .. } => (crate::method::SQL_LABEL, connection),
     }
+}
+
+/// A SQL request's bound values as pairs named by their place in the statement, the way the
+/// placeholders number them, so the values read beside the query they fill.
+pub fn sql_params(params: &[serde_json::Value]) -> HeaderPairs {
+    params
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+            ((index + 1).to_string(), text)
+        })
+        .collect()
 }
 
 /// What a Kafka request sent: a producer's messages, or for a consumer, which sends none, the
@@ -419,6 +433,11 @@ pub fn sent_parts(sent: &SentRequest) -> SentParts {
             body: stringify_pretty(&kafka_sent(messages, read.as_ref())),
             headers: Vec::new(),
             params: Vec::new(),
+        },
+        SentRequest::Sql { query, params, .. } => SentParts {
+            body: query.clone(),
+            headers: Vec::new(),
+            params: sql_params(params),
         },
     }
 }
@@ -468,6 +487,8 @@ pub fn sent_command(sent: &SentRequest, target: Option<&str>) -> String {
         } => grpcurl_command(target.unwrap_or_default(), method_path, metadata, message),
         // No command line sends a Kafka record the way preman does; the messages stand in.
         SentRequest::Kafka { messages, read, .. } => stringify_pretty(&kafka_sent(messages, read.as_ref())),
+        // The statement as the server got it; its values are bound apart from it, never pasted in.
+        SentRequest::Sql { query, .. } => query.clone(),
     }
 }
 

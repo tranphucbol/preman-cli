@@ -17,7 +17,7 @@ export type TextKind = "grpc-message" | "graphql-variables" | "http-json-body" |
 
 /** `CodeEditor.tsx`'s `CodeLanguage`. */
 export type Language =
-  "json" | "json-template" | "yaml" | "javascript" | "typescript" | "fql" | "xml" | "shell" | "text";
+  "json" | "json-template" | "yaml" | "javascript" | "typescript" | "fql" | "xml" | "sql" | "shell" | "text";
 
 /**
  * What a view is built from. Like `CodeEditor.tsx`'s mount effect, a change to any of these but

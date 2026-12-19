@@ -22,8 +22,8 @@ on Windows), never in the workspace, so `git status` stays clean while the app i
 ## Requests, folders and collections
 
 A new request comes from either end of the window. The sidebar's context menu on a collection or a
-folder offers **New request**, whose submenu lists **HTTP**, **gRPC**, **Kafka producer** and **Kafka
-consumer**, and **New folder**; each puts one inside it. The `+` in the tab row, beside the
+folder offers **New request**, whose submenu lists **HTTP**, **gRPC**, **Kafka producer**, **Kafka
+consumer** and **SQL**, and **New folder**; each puts one inside it. The `+` in the tab row, beside the
 environment picker, asks the same as one form — the protocol, a name, and which collection or folder
 it goes in, with **New folder** beside its **Create**. That form's destination list starts at the
 workspace root, which is where a collection lives, so the first one can be made from there too. Both
@@ -106,6 +106,14 @@ Right-click a tab, or focus it and press the menu key, for its menu:
 and shows each one's health: its method count or where it fails, the requests that use it, and the
 directories its imports resolve from. See [Protos](protos.md) for the chip's states, the picker's
 notices and the pane, and [ADR 084](../decisions/084-a-requests-proto-is-its-schema-location.md).
+
+## A SQL request
+
+A SQL request shows **SQL** where an HTTP request shows its method. Its bar holds the database the
+connection points at, the connection's name with the workspace's connections a click away, and
+**Run**. **Query** holds the statement, **Settings** the row limit, the timeout and **Allow
+writes**. **Rows** shows the result as a grid; a write that is allowed waits for **Commit** or
+**Roll back**, and rolls back by itself after 60 seconds. See [Querying a database](sql.md).
 
 ## A Kafka request
 

@@ -232,6 +232,24 @@ const FLOW_EVENTS: &str = include_str!("../fixtures/flow-events.jsonl");
 pub const SAMPLE_FLOW_ID: &str = "postman/flows/login-profile.flow";
 pub const SAMPLE_FLOW_RUN_ID: &str = "flow-sample";
 
+/// The connections the sample workspace would name, as `sql-connections` answers.
+pub fn sql_connections() -> Vec<crate::SqlConnection> {
+    vec![
+        crate::SqlConnection {
+            name: "orders_db".to_owned(),
+            label: Some("Orders on QC".to_owned()),
+            dialect: Some("mysql".to_owned()),
+            url: "mysql://app:•••••@orders-qc.db.internal:3306/orders".to_owned(),
+        },
+        crate::SqlConnection {
+            name: "ledger".to_owned(),
+            label: None,
+            dialect: Some("postgres".to_owned()),
+            url: "postgres://reader:•••••@ledger-qc.db.internal:5432/ledger".to_owned(),
+        },
+    ]
+}
+
 /// Every kind the engine runs, as `flow-kinds` answers.
 pub fn flow_kinds() -> Vec<crate::flow::KindDescriptor> {
     serde_json::from_str(FLOW_KINDS).unwrap_or_default()

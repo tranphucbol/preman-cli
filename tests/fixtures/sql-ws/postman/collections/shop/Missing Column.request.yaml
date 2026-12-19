@@ -1,0 +1,9 @@
+# The server refuses the statement: preman reports where, and the run exits 3.
+$kind: sql-request
+name: Missing Column
+connection: "{{db}}"
+query: |-
+  SELECT id,
+    merchant
+  FROM orders
+order: 40

@@ -2,7 +2,7 @@
 
 use preman_protobuf::json::parse;
 use preman_protobuf::jsval::js_number;
-use preman_runner::outcome::{KafkaRunOutcome, KafkaWritten};
+use preman_runner::outcome::{KafkaRunOutcome, KafkaWritten, SqlRunOutcome};
 use preman_runner::{GroupRunItem, GroupRunOutcome, GrpcRunOutcome, HttpRunOutcome, RunOutcome};
 use preman_scripts::tests::{TestSummary, count_tests};
 use preman_workspace::files::ScriptOrigin;
@@ -74,6 +74,7 @@ fn common(outcome: &RunOutcome) -> Map<String, Value> {
             "source": http.target.source,
         }),
         RunOutcome::Kafka(kafka) => json!({ "brokers": kafka.brokers }),
+        RunOutcome::Sql(sql) => json!({ "connection": sql.connection, "url": sql.url }),
     };
     let console: Vec<Value> = report
         .console_lines
@@ -165,6 +166,28 @@ fn grpc_fields(outcome: &GrpcRunOutcome, out: &mut Map<String, Value>) {
     );
 }
 
+/// A SQL run's statement, and its rows as the request's scripts saw them (record 131).
+fn sql_fields(outcome: &SqlRunOutcome, out: &mut Map<String, Value>) {
+    out.insert("ok".into(), outcome.failure.is_none().into());
+    out.insert(
+        "failure".into(),
+        outcome.failure.as_ref().map_or(
+            Value::Null,
+            |failure| json!({ "message": failure.message, "details": failure.details }),
+        ),
+    );
+    out.insert("durationMs".into(), duration(outcome.duration_ms));
+    out.insert("dialect".into(), outcome.dialect.name().into());
+    out.insert("query".into(), outcome.query.clone().into());
+    out.insert("params".into(), Value::Array(outcome.params.clone()));
+    out.insert("status".into(), outcome.status().into());
+    let Some(result) = &outcome.result else {
+        out.insert("result".into(), Value::Null);
+        return;
+    };
+    out.insert("result".into(), result.body());
+}
+
 fn kafka_fields(outcome: &KafkaRunOutcome, out: &mut Map<String, Value>) {
     out.insert("ok".into(), outcome.failure.is_none().into());
     out.insert(
@@ -251,6 +274,7 @@ pub fn to_json_report(outcome: &RunOutcome) -> Value {
         RunOutcome::Grpc(grpc) => grpc_fields(grpc, &mut out),
         RunOutcome::Http(http) => http_fields(http, &mut out),
         RunOutcome::Kafka(kafka) => kafka_fields(kafka, &mut out),
+        RunOutcome::Sql(sql) => sql_fields(sql, &mut out),
     }
     Value::Object(out)
 }

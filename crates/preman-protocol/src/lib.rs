@@ -41,8 +41,8 @@ pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
     EngineResponse, FieldEdit, FieldKind, FieldShape, MessageFields, MessageShape, MethodChoice, MethodChoices,
     MethodSource, NodeDocument, PathStep, ProblemSeverity, ProtoOrigin, ReflectionSource, RequestDraft,
-    SchemaDescription, SchemaFailure, SchemaHealth, TextKind, TextPreview, TextProblem, VariableBinding, VariableLayer,
-    VariableScope, VariableView, VariableWrite,
+    SchemaDescription, SchemaFailure, SchemaHealth, SqlConnection, TextKind, TextPreview, TextProblem, VariableBinding,
+    VariableLayer, VariableScope, VariableView, VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{
@@ -107,6 +107,7 @@ pub enum CatalogProtocol {
     Http,
     Grpc,
     Kafka,
+    Sql,
     /// A request kind preman does not run, such as a websocket; listed so the tree is complete.
     Unsupported,
 }
@@ -128,8 +129,8 @@ pub struct CatalogNode {
     pub order: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<CatalogProtocol>,
-    /// The HTTP method, the gRPC method's last segment, or a Kafka request's `PRODUCE` or
-    /// `CONSUME`.
+    /// The HTTP method, the gRPC method's last segment, a Kafka request's `PRODUCE` or
+    /// `CONSUME`, or `SQL`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The declared `auth.type`, trimmed and lowercased; absent when the file declares none.
@@ -186,6 +187,7 @@ pub enum RequestKind {
     GrpcRequest,
     KafkaProducer,
     KafkaConsumer,
+    SqlRequest,
 }
 
 /// What a tab holds: a catalog node or an environment.

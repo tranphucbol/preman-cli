@@ -22,6 +22,7 @@ preman-mock = { path = "../preman-mock", default-features = false, features = ["
 preman-postman.workspace = true
 preman-protobuf.workspace = true
 preman-scripts.workspace = true
+preman-sql.workspace = true
 preman-tls.workspace = true
 preman-vars.workspace = true
 preman-workspace.workspace = true

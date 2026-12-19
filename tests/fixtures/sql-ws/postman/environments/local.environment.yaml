@@ -1,0 +1,9 @@
+# db picks the connection every request runs on; a live check passes --var db=mysql and the url.
+name: local
+values:
+  - key: db
+    value: shop
+  - key: merchantId
+    value: "1207"
+  - key: table
+    value: orders

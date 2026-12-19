@@ -36,6 +36,7 @@ pub mod response;
 pub mod runs;
 pub mod search;
 pub mod settings;
+pub mod sql;
 pub mod stream;
 pub mod suggest;
 pub mod tabs;

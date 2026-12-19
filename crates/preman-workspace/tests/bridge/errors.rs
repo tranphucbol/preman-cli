@@ -7,7 +7,8 @@ use super::LAST_ERROR;
 
 const CRATE_PLACEHOLDER: &str = "<crate>";
 const RECORDED_KINDS: &str = "supported kinds: grpc-request, http-request";
-const RUNNABLE_KINDS_NOW: &str = "supported kinds: grpc-request, http-request, kafka-request";
+const RUNNABLE_KINDS_NOW: &str =
+    "supported kinds: grpc-request, http-request, kafka-request, sql-request";
 
 fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()

@@ -114,6 +114,12 @@ fn transport_message(outcome: &RunOutcome) -> String {
                 "not written"
             },
         ),
+        RunOutcome::Sql(sql) => (
+            sql.failure
+                .as_ref()
+                .map_or(&EMPTY, |failure| &failure.message),
+            "not run",
+        ),
     };
     if message.is_empty() {
         fallback.to_owned()
@@ -136,6 +142,11 @@ fn business_message(outcome: &RunOutcome) -> String {
         .to_owned(),
         // A Kafka write has no business answer: the broker took it or refused it.
         RunOutcome::Kafka(_) => String::new(),
+        // The server refused the statement: its own words are the business answer.
+        RunOutcome::Sql(sql) => sql
+            .failure
+            .as_ref()
+            .map_or_else(String::new, |failure| failure.message.clone()),
     }
 }
 
@@ -225,6 +236,7 @@ impl Duration for RunOutcome {
             RunOutcome::Grpc(grpc) => grpc.invoke.duration_ms,
             RunOutcome::Http(http) => http.invoke.duration_ms,
             RunOutcome::Kafka(kafka) => kafka.duration_ms,
+            RunOutcome::Sql(sql) => sql.duration_ms,
         }
     }
 }

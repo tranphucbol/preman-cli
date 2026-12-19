@@ -92,6 +92,23 @@ pub struct RunSelectionArgs {
     pub draft: Option<RunDraft>,
     /// What `timeout_ms` bounds on a streaming gRPC call (decision 8 of plan 037).
     pub stream_deadline: StreamDeadline,
+    /// What becomes of a SQL request's write once it ran (record 131).
+    pub sql_writes: SqlWrites,
+}
+
+/// What a SQL request with `settings.mutationsEnabled` does with the transaction its statement
+/// ran in. A request without it is read-only whatever this says (record 131).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SqlWrites {
+    /// Rolled back once the statement and the scripts ran: the command line without `--commit`.
+    #[default]
+    RollBack,
+    /// Committed: `--commit`.
+    Commit,
+    /// Held open for the window's Commit or Roll back, rolled back by itself after 60 s.
+    Hold,
+    /// Refused before it reaches the server, as a read-only request is: an agent over MCP.
+    Refuse,
 }
 
 /// A request's document held outside its file: an agent's draft the app keeps until the user
@@ -218,6 +235,7 @@ struct Prepared {
     signal: Option<AbortSignal>,
     streams: Option<Arc<dyn StreamPort>>,
     reflections: Option<Arc<ReflectionCache>>,
+    sql_writes: SqlWrites,
     target: RunTarget,
     rows: Vec<IndexMap<String, String>>,
     iteration_count: Option<u32>,
@@ -252,6 +270,7 @@ impl Prepared {
             signal: self.signal.clone(),
             draft: self.draft.as_ref(),
             streams: self.streams.clone(),
+            sql_writes: self.sql_writes,
         }
     }
 }
@@ -354,6 +373,7 @@ fn prepare(args: &RunSelectionArgs, ports: RunPorts<'_>) -> Result<Prepared, Pre
         signal: ports.signal,
         streams: ports.streams,
         reflections: ports.reflections,
+        sql_writes: args.sql_writes,
         target,
         rows,
         iteration_count: args.iteration_count,

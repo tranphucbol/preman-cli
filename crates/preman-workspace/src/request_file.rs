@@ -7,21 +7,24 @@ use preman_yaml::parse::{Mode, parse};
 
 use super::collections::RequestEntry;
 use super::discover::{ROOT_PATH, or_empty};
-use super::schemas::{GRPC_REQUEST, HTTP_REQUEST, KAFKA_REQUEST, OTHER_REQUEST};
+use super::schemas::{GRPC_REQUEST, HTTP_REQUEST, KAFKA_REQUEST, OTHER_REQUEST, SQL_REQUEST};
 use super::text::read_utf8;
 
 pub const GRPC_KIND: &str = "grpc-request";
 pub const HTTP_KIND: &str = "http-request";
 /// Postman's own Kafka kind (record 124).
 pub const KAFKA_KIND: &str = "kafka-request";
+/// preman's own SQL kind (record 131).
+pub const SQL_KIND: &str = "sql-request";
 /// The `$kind` values preman can invoke, in the order the error lists them.
-pub const RUNNABLE_KINDS: [&str; 3] = [GRPC_KIND, HTTP_KIND, KAFKA_KIND];
+pub const RUNNABLE_KINDS: [&str; 4] = [GRPC_KIND, HTTP_KIND, KAFKA_KIND, SQL_KIND];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protocol {
     Grpc,
     Http,
     Kafka,
+    Sql,
 }
 
 impl Protocol {
@@ -30,6 +33,7 @@ impl Protocol {
             Protocol::Grpc => "grpc",
             Protocol::Http => "http",
             Protocol::Kafka => "kafka",
+            Protocol::Sql => "sql",
         }
     }
 }
@@ -78,6 +82,7 @@ pub fn parse_request_document(
         Some(GRPC_KIND) => (Protocol::Grpc, &GRPC_REQUEST),
         Some(HTTP_KIND) => (Protocol::Http, &HTTP_REQUEST),
         Some(KAFKA_KIND) => (Protocol::Kafka, &KAFKA_REQUEST),
+        Some(SQL_KIND) => (Protocol::Sql, &SQL_REQUEST),
         _ => {
             let shown = match safe_parse(&OTHER_REQUEST, raw) {
                 Ok(other) => other

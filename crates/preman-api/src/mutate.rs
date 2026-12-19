@@ -11,9 +11,9 @@ use preman_workspace::paths::{
     definition_path_for, environment_path_for, environments_dir_for, group_path_for, next_order,
     personal_environments_dir_for, request_path_for, sanitise_segment,
 };
-use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND};
+use preman_workspace::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND, SQL_KIND};
 use preman_workspace::schemas::{
-    ENVIRONMENT, GROUP_DEFINITION, GRPC_REQUEST, HTTP_REQUEST, OTHER_REQUEST,
+    ENVIRONMENT, GROUP_DEFINITION, GRPC_REQUEST, HTTP_REQUEST, OTHER_REQUEST, SQL_REQUEST,
 };
 use preman_workspace::text::{exists, read_utf8, trim};
 use preman_yaml::check::{Schema, safe_parse};
@@ -42,6 +42,8 @@ const GONE_OUTSIDE: &str = "it may have been deleted outside the app";
 const SCHEMA_KEY: &str = "schema";
 const LOCATION_KEY: &str = "location";
 const TEMPLATE_OPEN: &str = "{{";
+const SQL_CONNECTION_KEY: &str = "connection";
+const SQL_QUERY_KEY: &str = "query";
 
 /// A request kind a new request is created as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +52,7 @@ pub enum RequestKind {
     Grpc,
     KafkaProducer,
     KafkaConsumer,
+    Sql,
 }
 
 impl RequestKind {
@@ -59,6 +62,7 @@ impl RequestKind {
             RequestKind::Http => HTTP_KIND,
             RequestKind::Grpc => GRPC_KIND,
             RequestKind::KafkaProducer | RequestKind::KafkaConsumer => KAFKA_KIND,
+            RequestKind::Sql => SQL_KIND,
         }
     }
 }
@@ -264,6 +268,10 @@ fn skeleton_for(kind: RequestKind, name: &str, order: f64) -> String {
             map.insert(KAFKA_MODE_KEY, Value::Str(KAFKA_CONSUMER_MODE.into()));
             map.insert("topics", Value::Seq(Vec::new()));
         }
+        RequestKind::Sql => {
+            map.insert(SQL_CONNECTION_KEY, Value::Str(String::new()));
+            map.insert(SQL_QUERY_KEY, Value::Str(String::new()));
+        }
     }
     map.insert(ORDER_KEY, Value::Num(order));
     stringify(&Value::Map(map))
@@ -353,6 +361,7 @@ pub fn write_request_file(
         RequestKind::Grpc => &GRPC_REQUEST,
         RequestKind::Http => &HTTP_REQUEST,
         RequestKind::KafkaProducer | RequestKind::KafkaConsumer => &OTHER_REQUEST,
+        RequestKind::Sql => &SQL_REQUEST,
     };
     validate_against(&file, &text, schema)?;
     write_file_atomic(&file, &text)?;

@@ -3793,9 +3793,32 @@ ${frames}` : value.message;
     Object.defineProperty(response, "to", { get: () => expect(response).to, enumerable: false });
     return response;
   };
+  const makeSqlResponse = (info) => {
+    const { expect } = loadChai();
+    const records = info.records ?? [];
+    const sql = info.sql ?? {};
+    const response = {
+      code: info.code,
+      status: info.codeName,
+      message: info.message,
+      responseTime: info.durationMs,
+      responseSize: byteLength(sql.rows ?? []),
+      columns: sql.columns ?? [],
+      rows: sql.rows ?? [],
+      rowsAffected: sql.rowsAffected ?? null,
+      truncated: sql.truncated === true,
+      transaction: sql.transaction,
+      text: () => JSON.stringify(records),
+      json: () => records
+    };
+    Object.defineProperty(response, "to", { get: () => expect(response).to, enumerable: false });
+    return response;
+  };
   const responseFacade = (info) => {
     if (info.protocol === "http")
       return { response: makeHttpResponse(info) };
+    if (info.protocol === "sql")
+      return { response: makeSqlResponse(info) };
     if (info.protocol === "kafka") {
       const response = makeKafkaResponse(info);
       return { response, message: response.messages.idx(0) };

@@ -17,7 +17,7 @@ use preman_errors::{Exit, PremanError};
 use preman_protobuf::jsval::{js_trim, number_to_string};
 use preman_report::RunReport;
 use preman_runner::{
-    AbortSignal, RunEventSink, RunPorts, RunSelectionArgs, SharedFaker, StreamDeadline,
+    AbortSignal, RunEventSink, RunPorts, RunSelectionArgs, SharedFaker, SqlWrites, StreamDeadline,
     run_selection,
 };
 use preman_tls::certs::TlsCertInput;
@@ -566,6 +566,12 @@ fn run_command(
         draft: None,
         // A stream that never ends still ends a command-line run (decision 8 of plan 037).
         stream_deadline: StreamDeadline::WholeCall,
+        // A terminal cannot be asked afterwards, so a SQL write is decided before it runs.
+        sql_writes: if values.flag("commit") {
+            SqlWrites::Commit
+        } else {
+            SqlWrites::RollBack
+        },
     };
     // The app's history hears the run as the window would; the run itself is unchanged.
     let recording = find_workspace(dir).and_then(|ws| {

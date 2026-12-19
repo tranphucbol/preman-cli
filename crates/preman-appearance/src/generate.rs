@@ -190,26 +190,60 @@ const KAFKA_SOURCES: [&str; 6] = [
     "syntax.tokens.constant",
     "syntax.tokens.decorator",
 ];
-/// The OKLCh hue band, in radians, a palette colour has to sit in to be taken as Kafka's orange,
-/// and the chroma below which it is a grey whatever its hue says.
-const KAFKA_HUE: (f64, f64) = (0.6, 1.3);
-const KAFKA_MIN_CHROMA: f64 = 0.06;
-/// The orange to start from when the palette has none: preman Dark's own on a dark theme, a
-/// deeper one a light theme can darken toward black without it turning brown.
-const KAFKA_SEED_DARK: Rgb = Rgb {
-    r: 242.0,
-    g: 165.0,
-    b: 107.0,
+/// Kafka's orange: the OKLCh hue band, in radians, a palette colour has to sit in to be taken as
+/// it, and the colour to start from when the palette has none. preman Dark's own on a dark theme,
+/// a deeper one a light theme can darken toward black without it turning brown.
+const KAFKA: VerbHue = VerbHue {
+    sources: &KAFKA_SOURCES,
+    hue: (0.6, 1.3),
+    seed_dark: Rgb {
+        r: 242.0,
+        g: 165.0,
+        b: 107.0,
+    },
+    seed_light: Rgb {
+        r: 214.0,
+        g: 98.0,
+        b: 28.0,
+    },
 };
-const KAFKA_SEED_LIGHT: Rgb = Rgb {
-    r: 214.0,
-    g: 98.0,
-    b: 28.0,
+/// Where `--color-method-sql` is looked for: the palette's limes and yellow-greens (record 131).
+const SQL_SOURCES: [&str; 4] = [
+    "status.success",
+    "syntax.base.string",
+    "syntax.tokens.string",
+    "pr.merged",
+];
+/// SQL's lime, chosen after Kafka and kept apart from it and the six. GET is usually a green
+/// already, so the band sits toward yellow and the search moves the lime away from GET's hue.
+const SQL: VerbHue = VerbHue {
+    sources: &SQL_SOURCES,
+    hue: (1.75, 2.35),
+    seed_dark: Rgb {
+        r: 184.0,
+        g: 216.0,
+        b: 107.0,
+    },
+    seed_light: Rgb {
+        r: 92.0,
+        g: 122.0,
+        b: 18.0,
+    },
 };
-/// The last search for a Kafka colour: every hue, at these chromas and this many lightnesses
+/// The chroma below which a palette colour is a grey whatever its hue says.
+const VERB_MIN_CHROMA: f64 = 0.06;
+/// The last search for a verb colour: every hue, at these chromas and this many lightnesses
 /// inside the readable band.
-const KAFKA_CHROMAS: [f64; 4] = [0.06, 0.1, 0.14, 0.18];
-const KAFKA_LIGHTNESS_SAMPLES: u32 = 8;
+const VERB_CHROMAS: [f64; 4] = [0.06, 0.1, 0.14, 0.18];
+const VERB_LIGHTNESS_SAMPLES: u32 = 8;
+
+/// A verb that came after the six: where its colour is looked for and what it is near.
+struct VerbHue {
+    sources: &'static [&'static str],
+    hue: (f64, f64),
+    seed_dark: Rgb,
+    seed_light: Rgb,
+}
 
 const TEMPLATE_SOURCES: [&str; 6] = [
     "syntax.tokens.macro",
@@ -486,45 +520,46 @@ fn method_column(colors: &Value, sep: &Separator) -> Result<Vec<Rgb>, String> {
     Ok(chosen)
 }
 
-fn is_orange(colour: Rgb) -> bool {
+fn in_band(colour: Rgb, band: (f64, f64)) -> bool {
     let polar = oklch(colour);
-    polar.c >= KAFKA_MIN_CHROMA && (KAFKA_HUE.0..=KAFKA_HUE.1).contains(&polar.h)
+    polar.c >= VERB_MIN_CHROMA && (band.0..=band.1).contains(&polar.h)
 }
 
-/// `--color-method-kafka`, chosen after the six and never moving them: the palette's orange if it
-/// stands apart from all six, else the colour nearest that orange (or preman Dark's, when the
-/// palette has none) among its legible moves and every hue of the readable band that does.
-fn kafka_colour(colors: &Value, methods: &[Rgb], sep: &Separator, lighter: bool) -> Result<Rgb, String> {
+/// A verb colour chosen after the six and never moving them: the palette's colour in the verb's
+/// band if it stands apart from every colour already taken, else the colour nearest it (or the
+/// verb's seed, when the palette has none) among its legible moves and every hue of the readable
+/// band that does. `--color-method-kafka` is chosen first, then `--color-method-sql` apart from it.
+fn verb_colour(colors: &Value, taken: &[Rgb], sep: &Separator, lighter: bool, verb: &VerbHue) -> Result<Rgb, String> {
     // Measured as the hex it will be written as, so the audit reads the distance the search did.
     let settle = |c: Rgb| rgb(&to_hex(c));
-    let spread = |c: Rgb| Separator::spread(c, methods);
+    let spread = |c: Rgb| Separator::spread(c, taken);
     let clear = |c: &Rgb| spread(*c) >= METHOD_MIN_DISTANCE && sep.readable(*c);
-    let oranges: Vec<Rgb> = sep
-        .candidates(colors, &KAFKA_SOURCES)?
+    let banded: Vec<Rgb> = sep
+        .candidates(colors, verb.sources)?
         .into_iter()
         .map(settle)
-        .filter(|c| is_orange(*c))
+        .filter(|c| in_band(*c, verb.hue))
         .collect();
-    if let Some(usable) = oranges.iter().copied().find(clear) {
+    if let Some(usable) = banded.iter().copied().find(clear) {
         return Ok(usable);
     }
-    let seed = if lighter { KAFKA_SEED_DARK } else { KAFKA_SEED_LIGHT };
-    let preferred = oranges.first().copied().unwrap_or_else(|| settle(sep.legible(seed)));
+    let seed = if lighter { verb.seed_dark } else { verb.seed_light };
+    let preferred = banded.first().copied().unwrap_or_else(|| settle(sep.legible(seed)));
     if clear(&preferred) {
         return Ok(preferred);
     }
-    // Not the first legible move, as the repair takes for the six: the post verb is often this
+    // Not the first legible move, as the repair takes for the six: the post verb is often Kafka's
     // very orange, and turning away from it a hue step at a time ends in a green. The nearest
-    // colour that stands apart, in any direction, stays an orange where one fits.
+    // colour that stands apart, in any direction, stays in the verb's hue where one fits.
     let mut places: Vec<Rgb> = sep.moves(preferred).into_iter().map(settle).collect();
-    for c in KAFKA_CHROMAS {
+    for c in VERB_CHROMAS {
         for step in 0..HUE_STEPS {
             let h = TURN * f64::from(step) / f64::from(HUE_STEPS);
             let at = |l: f64| from_oklch(Lch { l, c, h });
             let (low, high) = sep.readable_band(&at);
-            let last = f64::from(KAFKA_LIGHTNESS_SAMPLES - 1);
+            let last = f64::from(VERB_LIGHTNESS_SAMPLES - 1);
             places.extend(
-                (0..KAFKA_LIGHTNESS_SAMPLES)
+                (0..VERB_LIGHTNESS_SAMPLES)
                     .map(|sample| at(low + (high - low) * f64::from(sample) / last))
                     .map(settle)
                     .filter(|c| sep.readable(*c)),
@@ -839,9 +874,11 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         let at = COLOR_TOKENS.iter().position(|t| *t == name).unwrap_or_default();
         rgb(&color_hex[at])
     };
-    let methods: Vec<Rgb> = METHOD_SOURCES.iter().map(|(name, _)| token(name)).collect();
-    let mut verb_hex: [Cow<'static, str>; VERB_TOKENS.len()] =
-        [text(to_hex(kafka_colour(colors, &methods, &sep, lighter)?))];
+    let mut taken: Vec<Rgb> = METHOD_SOURCES.iter().map(|(name, _)| token(name)).collect();
+    let kafka = verb_colour(colors, &taken, &sep, lighter, &KAFKA)?;
+    taken.push(rgb(&to_hex(kafka)));
+    let sql = verb_colour(colors, &taken, &sep, lighter, &SQL)?;
+    let mut verb_hex: [Cow<'static, str>; VERB_TOKENS.len()] = [text(to_hex(kafka)), text(to_hex(sql))];
     apply_overrides(
         &VERB_TOKENS,
         &mut verb_hex,
@@ -945,23 +982,36 @@ mod tests {
     }
 
     #[test]
-    fn given_every_bundled_theme_when_its_kafka_verb_is_measured_then_it_reads_and_stands_apart_from_the_six() {
+    fn given_every_bundled_theme_when_its_later_verbs_are_measured_then_they_read_and_stand_apart() {
         for theme in crate::themes::themes() {
             let token = |name: &str| rgb(theme.color(name).unwrap_or_default());
-            let kafka = token("method-kafka");
-            for surface in ["canvas", "panel"] {
-                let measured = contrast(kafka, token(surface));
-                assert!(measured >= target::METHOD, "{}: {measured:.2} on {surface}", theme.id);
-            }
-            for (name, _) in METHOD_SOURCES {
-                let distance = perceptual_distance(kafka, token(name));
-                assert!(
-                    distance >= METHOD_MIN_DISTANCE,
-                    "{}: method-kafka is {distance:.4} from {name}",
-                    theme.id
-                );
+            let mut taken: Vec<&str> = METHOD_SOURCES.iter().map(|(name, _)| *name).collect();
+            for verb in VERB_TOKENS {
+                let colour = token(verb);
+                for surface in ["canvas", "panel"] {
+                    let measured = contrast(colour, token(surface));
+                    assert!(
+                        measured >= target::METHOD,
+                        "{}: {verb} {measured:.2} on {surface}",
+                        theme.id
+                    );
+                }
+                for name in &taken {
+                    let distance = perceptual_distance(colour, token(name));
+                    assert!(
+                        distance >= METHOD_MIN_DISTANCE,
+                        "{}: {verb} is {distance:.4} from {name}",
+                        theme.id
+                    );
+                }
+                taken.push(verb);
             }
         }
+    }
+
+    #[test]
+    fn given_preman_dark_when_its_sql_verb_is_read_then_it_is_its_lime() {
+        assert_eq!(crate::themes::preman_dark().color("method-sql"), Some("#b8d86b"));
     }
 
     #[test]

@@ -48,9 +48,9 @@ use crate::model::reflection::{
 use crate::model::request::{
     BodyType, HTTP_METHODS, Pair, PairList, ScriptSlot, edit, edit_grpc_authority, edit_grpc_tls, edit_pair_added,
     edit_pair_enabled, edit_pair_key, edit_pair_removed, edit_pair_value, edit_script, field, form_field,
-    has_descriptor, is_grpc, is_json_body, is_kafka, is_kafka_consumer, is_text_form, lacks_method, read_body_type,
-    read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase, script_types, steps,
-    uses_reflection, value_at,
+    has_descriptor, is_grpc, is_json_body, is_kafka, is_kafka_consumer, is_sql, is_text_form, lacks_method,
+    read_body_type, read_grpc_url, read_method, read_pairs, read_scripts, read_settings, read_text, script_phase,
+    script_types, steps, uses_reflection, value_at,
 };
 use crate::model::suggest::ScriptContext;
 use crate::model::tabs::{BodyView, SubTab, SubTabEntry, resolve_sub_tab};
@@ -61,6 +61,7 @@ use crate::proto_chip::{ProtoChip, Reflection, ask_reflection, choose_proto, ref
 use crate::proto_failure::ProtoFailureView;
 use crate::session::{Ask, Failure, FailureSource, Overlay, SessionStore, open_node, take_theirs};
 use crate::shell::AppearanceStore;
+use crate::sql_editor::{SQL_SUB_TABS, SqlQueryPane, SqlRequestBar, SqlSettings};
 use crate::token_box::{Anchor, ClickedToken, TokenBox};
 use crate::workspace::WorkspaceStore;
 use crate::{dom, editor};
@@ -255,7 +256,9 @@ pub fn RequestEditor(node_id: String) -> Element {
     let grpc = is_grpc(&data);
     let kafka = is_kafka(&data);
     let consumer = kafka && is_kafka_consumer(&data);
+    let sql = is_sql(&data);
     let entries: &[SubTabEntry] = match (grpc, kafka, consumer) {
+        _ if sql => &SQL_SUB_TABS,
         (true, ..) => &GRPC_SUB_TABS,
         (_, true, true) => &KAFKA_CONSUMER_SUB_TABS,
         (_, true, false) => &KAFKA_PRODUCER_SUB_TABS,
@@ -301,6 +304,7 @@ pub fn RequestEditor(node_id: String) -> Element {
             }
         },
         SubTab::Headers => rsx! { HeadersPane { node_id: node_id.clone(), data: data.clone() } },
+        SubTab::Body if sql => rsx! { SqlQueryPane { node_id: node_id.clone(), data: data.clone() } },
         SubTab::Body if consumer => rsx! { KafkaReadPane { node_id: node_id.clone(), data: data.clone() } },
         SubTab::Body if kafka => rsx! { KafkaMessagePane { node_id: node_id.clone(), data: data.clone() } },
         SubTab::Body if grpc => rsx! {
@@ -329,6 +333,8 @@ pub fn RequestEditor(node_id: String) -> Element {
             DocumentBanners { node_id: node_id.clone(), conflicted: tab.conflicted, orphaned: tab.orphaned.then(|| tab.saved.as_ref().map(|saved| saved.file.clone()).unwrap_or_default()) }
             if kafka {
                 KafkaRequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
+            } else if sql {
+                SqlRequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
             } else {
                 RequestBar { node_id: node_id.clone(), data: data.clone(), dirty }
             }
@@ -2016,8 +2022,9 @@ fn ScriptsPane(node_id: String, data: Value, phase: Option<String>, unsaved: Vec
     let editing = active.clone();
     let editor_node = node_id.clone();
     let phase = script_phase(&active.r#type);
-    // The island knows the members of an HTTP and a gRPC script; a Kafka one is offered them all.
-    let script = Some(if is_kafka(&data) {
+    // The island knows the members of an HTTP and a gRPC script; a Kafka or SQL one is offered
+    // them all.
+    let script = Some(if is_kafka(&data) || is_sql(&data) {
         ScriptContext { protocol: None, phase }
     } else {
         ScriptContext::new(is_grpc(&data), phase)
@@ -2104,6 +2111,7 @@ fn SettingsPane(node_id: String, data: Value) -> Element {
     let location = read_text(&data, field::SCHEMA_LOCATION);
     let grpc = is_grpc(&data);
     let kafka = is_kafka(&data);
+    let sql = is_sql(&data);
     let descriptor = has_descriptor(&data);
     let settings: Vec<Pair> = read_settings(&data);
     let name_node = node_id.clone();
@@ -2163,6 +2171,8 @@ fn SettingsPane(node_id: String, data: Value) -> Element {
             }
             if kafka {
                 KafkaSettings { node_id: node_id.clone(), data: data.clone() }
+            } else if sql {
+                SqlSettings { node_id: node_id.clone(), data: data.clone() }
             } else {
             div {
                 p { class: "mb-1 text-2xs font-medium tracking-wide text-ink-faint uppercase", "Settings" }

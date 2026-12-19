@@ -144,6 +144,7 @@ code, each naming the ADRs it came from.
 | [128](128-a-grpc-stream-is-a-request-whose-messages-are-frames.md)         | A gRPC stream is a request whose messages are frames                                       |
 | [129](129-server-reflection-is-asked-at-run-time-and-never-written.md)     | Server reflection is asked at run time and never written                                   |
 | [130](130-the-page-budget-takes-grpc-streams.md)                           | The page budget takes gRPC streams                                                         |
+| [131](131-sql-requests-are-premans-own-kind.md)                            | SQL requests are preman's own kind, with variables placed by position and held writes      |
 | [132](132-the-box-records-evidence-video-off-the-display.md)               | The box records evidence video off the display                                             |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
@@ -789,6 +790,11 @@ and never written, so 006 stands. It supersedes 086, whose warning was for a grp
 
 130 raises the whole page to 6.25 MiB. `main` was already 19 KB over 5.75 MiB before gRPC streams
 reached the window, and they add 12 KB of wasm. The wasm line holds at 5 MiB.
+
+131 adds SQL as a fourth kind, `sql-request`, which is preman's own rather than Postman's
+`data-request`: connections are named in `.postman/connections.yaml`, `{{vars}}` in a query
+become quoted names where a name goes and bound parameters elsewhere, and a write runs in a transaction the user commits. MySQL, TiDB, Postgres and
+SQLite run on three drivers.
 
 132 moves the pull request's evidence video into the box: `cargo xtask evidence` grabs the app's
 window off its X display with ffmpeg at 30 fps, where the README recorder's WebDriver snapshots came

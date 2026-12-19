@@ -12,7 +12,7 @@ use super::definitions::{GroupDefinition, GroupKind, read_group_definition};
 use super::discover::Workspace;
 use super::path;
 use super::paths::{COLLECTIONS_DIR, REQUEST_SUFFIX, RESOURCES_DIR, node_id_for};
-use super::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND};
+use super::request_file::{GRPC_KIND, HTTP_KIND, KAFKA_KIND, SQL_KIND};
 use super::text::{io_message, locale_compare, read_utf8, trim, utf16_len};
 
 const DEFAULT_HTTP_METHOD: &str = "GET";
@@ -54,6 +54,8 @@ const KAFKA_CONSUMER: &str = "consumer";
 /// What the tree, the tabs and history show for a Kafka request, where a method would stand.
 pub const KAFKA_PRODUCE_LABEL: &str = "PRODUCE";
 pub const KAFKA_CONSUME_LABEL: &str = "CONSUME";
+/// What a SQL request shows where a request shows its verb (record 131).
+pub const SQL_LABEL: &str = "SQL";
 
 fn read_label(kind: &str, raw: &Value) -> Option<String> {
     if kind == HTTP_KIND {
@@ -74,6 +76,9 @@ fn read_label(kind: &str, raw: &Value) -> Option<String> {
             Some(KAFKA_CONSUMER) => Some(KAFKA_CONSUME_LABEL.into()),
             _ => None,
         };
+    }
+    if kind == SQL_KIND {
+        return Some(SQL_LABEL.into());
     }
     None
 }

@@ -66,6 +66,8 @@
       --reflect         gRPC only: ask the server for its schema (server
                         reflection) instead of reading the request's; nothing
                         is written
+      --commit          SQL only: commit what a request with mutationsEnabled
+                        changes; without it the transaction rolls back
       --bail            in a collection run, stop at the first request that fails
   -r, --reporter <name> reporter to use; repeat or comma-separate (cli, json, junit)
       --reporter-json-export <path>

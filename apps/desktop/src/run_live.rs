@@ -13,7 +13,7 @@ use preman_api::host::EngineHost;
 use preman_api::selection::EnvironmentChoice;
 use preman_runner::{
     FAIL_ON_AMBIGUITY, ReflectionCache, RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread,
-    SelectionPort, ServerReflection,
+    SelectionPort, ServerReflection, SqlWrites,
 };
 use preman_workspace::collections::RunTarget;
 use preman_workspace::environments::EnvironmentEntry;
@@ -96,6 +96,14 @@ impl LiveRunner {
             save: true,
             bail: args.bail.unwrap_or(false),
             working_dir: Some(root),
+            // Only the editor's Send can show Commit and Roll back, so only it holds a write open.
+            sql_writes: if args.read_only {
+                SqlWrites::Refuse
+            } else if args.interactive {
+                SqlWrites::Hold
+            } else {
+                SqlWrites::RollBack
+            },
             ..RunSelectionArgs::default()
         })
     }

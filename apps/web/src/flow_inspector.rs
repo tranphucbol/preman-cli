@@ -17,7 +17,7 @@ use crate::flow_canvas::{FiringInputs, node_glyph};
 use crate::flow_editor::{FlowState, InspectorTab, Selection, shown_run};
 use crate::flow_packet::{PacketValue, packet_shown};
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
-use crate::method::{GRPC_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
+use crate::method::{GRPC_LABEL, SQL_LABEL, UNSUPPORTED_LABEL, Verb, method_class, verb};
 use crate::model::body::CodeLanguage;
 use crate::model::flow::edit::{
     GLOBAL_PREFIX, configuration, configuration_value, configurations, named_nodes, new_id, unfilled,
@@ -403,6 +403,7 @@ fn request_choices(tree: &Tree) -> Vec<Choice> {
             let verb = match verb(node) {
                 Verb::Grpc => GRPC_LABEL.to_owned(),
                 Verb::Kafka { label } => label.to_owned(),
+                Verb::Sql => SQL_LABEL.to_owned(),
                 Verb::Http { label, .. } => label.to_uppercase(),
                 Verb::Unsupported => UNSUPPORTED_LABEL.to_owned(),
             };

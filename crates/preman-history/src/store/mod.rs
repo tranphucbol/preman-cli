@@ -57,6 +57,7 @@ const DURATION_KEY: &str = "durationMs";
 const GRPC_METHOD: &str = "gRPC";
 /// What a Kafka producer's history row shows where an HTTP row shows its method.
 const KAFKA_METHOD: &str = "PRODUCE";
+const SQL_METHOD: &str = "SQL";
 /// What a Kafka consumer's row shows there.
 const KAFKA_READ_METHOD: &str = "CONSUME";
 
@@ -636,6 +637,7 @@ fn finish(
         SentRequest::Grpc { .. } => GRPC_METHOD.to_owned(),
         SentRequest::Kafka { read: Some(_), .. } => KAFKA_READ_METHOD.to_owned(),
         SentRequest::Kafka { read: None, .. } => KAFKA_METHOD.to_owned(),
+        SentRequest::Sql { .. } => SQL_METHOD.to_owned(),
     });
     let duration_ms = draft
         .head

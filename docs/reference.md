@@ -978,6 +978,11 @@ A collection run returns its worst result in this order: `1`, `2`, `3`, `4`, `0`
 
 Codes `3` and `4` separate a business rejection from an assertion failure, which is useful in CI.
 
+A SQL request uses `2` when the server cannot be reached, TLS fails or the statement runs past its
+timeout, and `3` when the server refuses the statement: a syntax error, a missing table, or a write
+in a read-only request. A rollback and a result cut at `rowLimit` are `0`. See
+[Querying a database](guide/sql.md#exit-codes).
+
 `import` uses only `0` and `1`. A refused paste, an unfenced one, an unknown format, a missing or
 ambiguous `--into`, and a workspace with no collection are all `1`. Nothing is written on a `1`.
 

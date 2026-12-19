@@ -66,6 +66,8 @@ mod shortcuts;
 mod sidebar;
 mod sidebar_flows;
 mod sidebar_sections;
+mod sql_editor;
+mod sql_view;
 mod stream_viewer;
 mod style;
 mod suggest;

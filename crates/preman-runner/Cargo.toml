@@ -24,6 +24,7 @@ engine = [
     "dep:preman-kafka",
     "dep:preman-protobuf",
     "dep:preman-scripts",
+    "dep:preman-sql",
     "dep:preman-tls",
     "dep:preman-vars",
     "dep:preman-workspace",
@@ -44,6 +45,7 @@ preman-http = { workspace = true, optional = true }
 preman-kafka = { workspace = true, optional = true }
 preman-protobuf = { workspace = true, optional = true }
 preman-scripts = { workspace = true, optional = true }
+preman-sql = { workspace = true, optional = true }
 preman-tls = { workspace = true, optional = true }
 preman-vars = { workspace = true, optional = true }
 preman-workspace = { workspace = true, optional = true }

@@ -80,6 +80,8 @@ its next call.
   waits up to `wait_seconds` (60 by default) and answers each request's status, headers, timings,
   tests, console and the first 32 KiB of its body. `read_body` pages through the rest by the body's
   handle; `wait_run` picks up a run that was still going.
+- `run` and `send_tab` run a [SQL request](sql.md) read-only: a statement that changes data is
+  refused, even when the request allows writes.
 - `run` takes an optional `purpose`: one line on why the agent is sending it, shown beside the run in
   the app's [History](history.md).
 - `list_history` lists what was sent in a workspace, newest first, by the user and by agents, and

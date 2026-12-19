@@ -459,6 +459,15 @@ impl Runs {
         self.open_streams.remove(run_id);
     }
 
+    /// A held SQL write ended after its run did, so its status changes in place (record 131).
+    pub fn settle_status(&mut self, run_id: &str, status: &str) {
+        for (_, request) in self.requests.iter_mut().filter(|(_, request)| request.run_id == run_id) {
+            if let Some(head) = request.head.as_mut() {
+                head.status = Status::Name(status.to_owned());
+            }
+        }
+    }
+
     pub fn pending_send(&self, node_id: &str) -> Option<f64> {
         self.pending_sends.get(node_id).copied()
     }
@@ -1392,6 +1401,20 @@ mod tests {
         assert_eq!(
             current_stream(&runs).settled_status(),
             Some(&Status::Name("INTERNAL".to_owned()))
+        );
+    }
+
+    #[test]
+    fn given_a_held_write_when_it_is_settled_then_its_status_changes_in_place() {
+        let mut runs = Runs::default();
+        single(&mut runs);
+        runs.apply(&head(RUN_ID, PING_ID, Status::Name("OPEN".to_owned()), &[], false), NOW);
+
+        runs.settle_status(RUN_ID, "COMMITTED");
+
+        assert_eq!(
+            only_request(&runs).settled_status(),
+            Some(&Status::Name("COMMITTED".to_owned()))
         );
     }
 

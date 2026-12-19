@@ -17,6 +17,20 @@ use crate::{Catalog, DocumentKind, EngineError, GitStatus, MutateOp};
 pub const BODY_WINDOW_BYTES: u64 = 64 * 1024;
 pub use preman_runner::wire::{BODY_FORMAT_LIMIT_BYTES, BodyHead, BodyMatch, BodyWindow};
 
+/// A connection of `.postman/connections.yaml`, as a SQL request's picker lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlConnection {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// `mysql`, `postgres` or `sqlite`; absent while the url's scheme is a `{{variable}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
+    /// As written, its password masked.
+    pub url: String,
+}
+
 /// One file of the workspace as the editors read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -581,6 +595,16 @@ pub enum EngineCall {
     KafkaRecord {
         handle: String,
         seq: u64,
+    },
+    /// The connections `.postman/connections.yaml` names, for a SQL request's picker: a
+    /// `Vec<SqlConnection>` (record 131).
+    SqlConnections,
+    /// Ends the transaction a SQL run from the editor left open: commits it when `commit`, rolls
+    /// it back otherwise. The answer is the transaction as it ended, `"committed"` or
+    /// `"rolled-back"`.
+    SqlFinish {
+        hold_id: u64,
+        commit: bool,
     },
     /// Every node kind preman runs, as the palette and the inspector draw them: a
     /// `Vec<KindDescriptor>`.

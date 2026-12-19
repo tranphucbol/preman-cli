@@ -29,6 +29,9 @@ use preman_yaml::Value;
 use serde::Serialize;
 
 use preman_scripts::chain::{self, resolve_script_chain};
+use preman_sql::bind::scan;
+use preman_sql::{Dialect, TokenKind};
+use preman_workspace::connections::load_connections;
 
 use crate::code_mocks::{lint_code_mocks, report_of};
 use crate::command::request_scripts;
@@ -72,6 +75,9 @@ pub mod rules {
     pub const KAFKA_PREMAN_FIELDS: &str = "kafka-preman-fields";
     pub const KAFKA_HEADER_REPEATED: &str = "kafka-header-repeated";
     pub const KAFKA_TOPIC_PATTERN: &str = "kafka-topic-pattern";
+    pub const SQL_CONNECTION_UNKNOWN: &str = "sql-connection-unknown";
+    pub const SQL_MULTIPLE_STATEMENTS: &str = "sql-multiple-statements";
+    pub const SQL_TOKEN_IN_SELECT_LIST: &str = "sql-token-in-select-list";
     pub const MOCK_LEGACY: &str = "mock-legacy";
     pub const MOCK_MANIFEST: &str = "mock-manifest";
     pub const MOCK_NEEDS_NODE: &str = "mock-needs-node";
@@ -150,6 +156,8 @@ const NO_AUTH: &str = "noauth";
 const INHERIT_AUTH: &str = "inherit";
 const KAFKA_CONSUMER_MODE: &str = "consumer";
 const KAFKA_NEVER_STOP: &str = "never";
+const SQL_CONNECTION_FIELD: &str = "connection";
+const SQL_QUERY_FIELD: &str = "query";
 /// What starts a Postman topic name that is a regular expression.
 const KAFKA_TOPIC_PATTERN_PREFIX: char = '^';
 const KAFKA_JSON_CONTENT: &str = "json";
@@ -922,6 +930,99 @@ fn lint_request(entry: &RequestEntry, root: &str, specs: &DeclaredSpecs) -> Vec<
             findings.extend(lint_scripts(request, chain::Protocol::Kafka));
             findings
         }
+        Protocol::Sql => {
+            let mut findings = lint_sql(request, root);
+            findings.extend(lint_scripts(request, chain::Protocol::Sql));
+            findings
+        }
+    }
+}
+
+/// A SQL request: a connection the workspace does not define, more than one statement, and a
+/// token in a select list, where it binds as a constant and never names a column (record 131).
+fn lint_sql(request: &Value, root: &str) -> Vec<LintFinding> {
+    let mut findings = Vec::new();
+    let name = request
+        .get(SQL_CONNECTION_FIELD)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut dialect = Dialect::Mysql;
+    // A templated name is only known once an environment resolves it, at run time.
+    let named = load_connections(root).and_then(|all| {
+        (!is_templated(name))
+            .then(|| all.named(name).cloned())
+            .transpose()
+    });
+    match named {
+        Ok(connection) => {
+            if let Some(connection) = connection
+                && !is_templated(&connection.url)
+                && let Ok(known) = Dialect::of_url(&connection.url)
+            {
+                dialect = known;
+            }
+        }
+        Err(error) => findings.push(finding(
+            rules::SQL_CONNECTION_UNKNOWN,
+            LintSeverity::Error,
+            Some(SQL_CONNECTION_FIELD),
+            error.message,
+            error.details.join("; "),
+        )),
+    }
+    let query = request
+        .get(SQL_QUERY_FIELD)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match scan(query, dialect) {
+        Ok(uses) => findings.extend(
+            uses.iter()
+                .filter(|used| used.in_select_list && used.kind == TokenKind::Value)
+                .map(|used| {
+                    let quote = dialect.identifier_quote();
+                    let mut found = finding(
+                        rules::SQL_TOKEN_IN_SELECT_LIST,
+                        LintSeverity::Warning,
+                        Some(SQL_QUERY_FIELD),
+                        format!(
+                            "{{{{{}}}}} in the select list is sent as a value, so every row shows the value and not a column",
+                            used.name
+                        ),
+                        format!(
+                            "write {quote}{{{{{}}}}}{quote} to name a column",
+                            used.name
+                        ),
+                    );
+                    found.at = Some(utf16_at(query, used.line, used.column));
+                    found
+                }),
+        ),
+        Err(error) => findings.push(finding(
+            rules::SQL_MULTIPLE_STATEMENTS,
+            LintSeverity::Error,
+            Some(SQL_QUERY_FIELD),
+            error.message,
+            error.details.join("; "),
+        )),
+    }
+    findings
+}
+
+/// A 1-based character column turned into the UTF-16 column `LintAt` counts.
+fn utf16_at(text: &str, line: usize, column: usize) -> LintAt {
+    let units = text
+        .lines()
+        .nth(line.saturating_sub(1))
+        .map(|row| {
+            row.chars()
+                .take(column.saturating_sub(1))
+                .map(char::len_utf16)
+                .sum::<usize>()
+        })
+        .unwrap_or_default();
+    LintAt {
+        line: u32::try_from(line).unwrap_or(u32::MAX),
+        column: u32::try_from(units + 1).unwrap_or(u32::MAX),
     }
 }
 

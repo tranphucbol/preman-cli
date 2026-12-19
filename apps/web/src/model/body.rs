@@ -34,6 +34,8 @@ pub enum CodeLanguage {
     /// A flow block's query: JSONata with Postman's functions.
     Fql,
     Xml,
+    /// A SQL request's query, with its `{{tokens}}` painted (record 131).
+    Sql,
     Shell,
     Text,
 }
@@ -48,6 +50,7 @@ impl CodeLanguage {
             Self::Typescript => "typescript",
             Self::Fql => "fql",
             Self::Xml => "xml",
+            Self::Sql => "sql",
             Self::Shell => "shell",
             Self::Text => "text",
         }

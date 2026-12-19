@@ -38,6 +38,10 @@ pub struct RunArgs {
     /// `stream-close`. Only the request editor's Send sets it (plan 037, decision 13).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interactive: bool,
+    /// A SQL request with `mutationsEnabled` is refused its write instead of running it. Only an
+    /// agent's run through MCP sets it (record 131).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 impl RunArgs {
@@ -52,6 +56,7 @@ impl RunArgs {
             timeout_ms: None,
             draft: None,
             interactive: false,
+            read_only: false,
         }
     }
 }

@@ -12,7 +12,7 @@ pub const TEMPLATE_MIN_DISTANCE: f64 = 0.1;
 const TEMPLATE_NEIGHBOURS: [&str; 3] = ["string", "number", "property"];
 const SURFACE_TOKENS: [&str; 5] = ["canvas", "panel", "control", "hover", "selected"];
 const LADDER_TOKENS: [&str; 4] = ["canvas", "panel", "control", "hover"];
-const METHOD_TOKENS: [&str; 7] = [
+const METHOD_TOKENS: [&str; 8] = [
     "method-get",
     "method-post",
     "method-put",
@@ -20,6 +20,7 @@ const METHOD_TOKENS: [&str; 7] = [
     "method-delete",
     "method-grpc",
     "method-kafka",
+    "method-sql",
 ];
 const ON_SURFACES: [&str; 2] = ["canvas", "panel"];
 /// The order the generator inserts syntax tokens in, which is the order the TypeScript audits them.

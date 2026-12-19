@@ -180,6 +180,43 @@ pub struct KafkaRunOutcome {
     pub duration_ms: f64,
 }
 
+/// A `sql-request` run (record 131).
+#[derive(Debug, Clone)]
+pub struct SqlRunOutcome {
+    pub report: RunReport,
+    /// The connection's name in `.postman/connections.yaml`.
+    pub connection: String,
+    /// Its url, resolved, with the password masked.
+    pub url: String,
+    pub dialect: preman_sql::Dialect,
+    /// The statement as the server received it, its tokens placed.
+    pub query: String,
+    pub params: Vec<Value>,
+    /// What the server returned; `None` when it refused the statement or was not reached.
+    pub result: Option<preman_sql::SqlResult>,
+    pub failure: Option<PremanError>,
+    pub duration_ms: f64,
+}
+
+impl SqlRunOutcome {
+    /// The status the response line shows: `OK`, `ROLLED BACK`, `COMMITTED`, `OPEN`, or
+    /// `ERROR` when the statement did not run.
+    pub fn status(&self) -> &'static str {
+        self.result
+            .as_ref()
+            .map_or(crate::sql::ERROR_STATUS, |result| {
+                crate::sql::status_of(result.ending)
+            })
+    }
+
+    /// The rows as `pm.response.json()` gave them, one object each.
+    pub fn records(&self) -> Value {
+        self.result
+            .as_ref()
+            .map_or(Value::Array(Vec::new()), preman_sql::SqlResult::records)
+    }
+}
+
 /// `RunOutcome`: discriminated on the protocol rather than flattened, because an HTTP run has
 /// no `methodPath`, `schemaSource` or `return_code`.
 #[derive(Debug, Clone)]
@@ -187,6 +224,7 @@ pub enum RunOutcome {
     Grpc(Box<GrpcRunOutcome>),
     Http(Box<HttpRunOutcome>),
     Kafka(Box<KafkaRunOutcome>),
+    Sql(Box<SqlRunOutcome>),
 }
 
 impl RunOutcome {
@@ -195,6 +233,7 @@ impl RunOutcome {
             Self::Grpc(outcome) => &outcome.report,
             Self::Http(outcome) => &outcome.report,
             Self::Kafka(outcome) => &outcome.report,
+            Self::Sql(outcome) => &outcome.report,
         }
     }
 
@@ -202,12 +241,13 @@ impl RunOutcome {
         self.report().exit_code
     }
 
-    /// `"grpc"`, `"http"` or `"kafka"`.
+    /// `"grpc"`, `"http"`, `"kafka"` or `"sql"`.
     pub fn protocol(&self) -> &'static str {
         match self {
             Self::Grpc(_) => "grpc",
             Self::Http(_) => "http",
             Self::Kafka(_) => "kafka",
+            Self::Sql(_) => "sql",
         }
     }
 
@@ -215,7 +255,7 @@ impl RunOutcome {
     pub fn return_code(&self) -> Option<&str> {
         match self {
             Self::Grpc(outcome) => outcome.return_code.as_deref(),
-            Self::Http(_) | Self::Kafka(_) => None,
+            Self::Http(_) | Self::Kafka(_) | Self::Sql(_) => None,
         }
     }
 }

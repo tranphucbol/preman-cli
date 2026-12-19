@@ -35,6 +35,7 @@ pub static PREMAN_DARK: Theme = Theme {
     ],
     verbs: [
         B("#f2a56b"), // method-kafka
+        B("#b8d86b"), // method-sql
     ],
     syntax: [
         B("#8a91a3"), // comment
