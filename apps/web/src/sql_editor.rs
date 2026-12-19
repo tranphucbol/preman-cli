@@ -141,7 +141,12 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         id: "sql-connection-list",
                         role: "listbox",
                         "aria-label": PICK_CONNECTION_LABEL,
-                        class: "surface-enter absolute top-full right-0 z-menu mt-1 flex max-h-80 w-96 flex-col overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover",
+                        tabindex: "-1",
+                        class: "surface-enter absolute top-full right-0 z-menu mt-1 flex max-h-80 w-96 flex-col overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover focus:outline-none",
+                        // The list takes focus so Escape reaches it: WebKit leaves a clicked button unfocused.
+                        onmounted: move |event| async move {
+                            let _ = event.set_focus(true).await;
+                        },
                         onkeydown: move |event| {
                             if event.key() == Key::Escape {
                                 picking.set(false);
