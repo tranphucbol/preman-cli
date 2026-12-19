@@ -114,9 +114,23 @@ describe("a SQL request against the shop's SQLite file", () => {
     await expect($(QUERY)).toHaveText(expect.stringContaining("SET"));
     await expect($$(`${QUERY} .cm-line`)).toBeElementsArrayOfSize(FORMATTED_LINES);
     await shoot("sql-formatted-preman-dark");
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "true");
     await $(QUERY).click();
     await browser.keys([MOD, "z"]);
     await expect($(QUERY)).toHaveText(ONE_LINE);
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "false");
+  });
+
+  it("givenMissingColumn_whenTypedIntoAndUndone_thenTheTabIsCleanAgain", async () => {
+    await open("Missing Column");
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "false");
+    const saved = await $(QUERY).getText();
+    await $(QUERY).click();
+    await browser.keys(["End", "x"]);
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "true");
+    await browser.keys([MOD, "z"]);
+    await expect($(QUERY)).toHaveText(saved);
+    await expect($("#request-editor")).toHaveAttribute("data-dirty", "false");
   });
 
   it("givenMarkShipped_whenRunAndCommitted_thenTheRowsStayChanged", async () => {
