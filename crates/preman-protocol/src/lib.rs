@@ -41,8 +41,8 @@ pub use engine::{
     BODY_FORMAT_LIMIT_BYTES, BODY_WINDOW_BYTES, BodyHead, BodyMatch, BodyWindow, EngineCall, EnginePush, EngineRequest,
     EngineResponse, FieldEdit, FieldKind, FieldShape, MessageFields, MessageShape, MethodChoice, MethodChoices,
     MethodSource, NodeDocument, PathStep, ProblemSeverity, ProtoOrigin, ReflectionSource, RequestDraft,
-    SchemaDescription, SchemaFailure, SchemaHealth, SqlConnection, TextKind, TextPreview, TextProblem, VariableBinding, VariableLayer,
-    VariableScope, VariableView, VariableWrite,
+    SchemaDescription, SchemaFailure, SchemaHealth, SqlConnection, TextKind, TextPreview, TextProblem, VariableBinding,
+    VariableLayer, VariableScope, VariableView, VariableWrite,
 };
 pub use grep::{FieldStep, GrepMatch, GrepResult, MatchPlace};
 pub use import::{

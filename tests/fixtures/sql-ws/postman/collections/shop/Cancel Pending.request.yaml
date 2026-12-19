@@ -1,0 +1,7 @@
+# A write without mutationsEnabled: the request is read-only, so it never reaches a row.
+$kind: sql-request
+name: Cancel Pending
+connection: "{{db}}"
+query: |-
+  UPDATE orders SET status = 'cancelled' WHERE status = 'pending'
+order: 30

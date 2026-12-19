@@ -990,7 +990,11 @@ mod tests {
                 let colour = token(verb);
                 for surface in ["canvas", "panel"] {
                     let measured = contrast(colour, token(surface));
-                    assert!(measured >= target::METHOD, "{}: {verb} {measured:.2} on {surface}", theme.id);
+                    assert!(
+                        measured >= target::METHOD,
+                        "{}: {verb} {measured:.2} on {surface}",
+                        theme.id
+                    );
                 }
                 for name in &taken {
                     let distance = perceptual_distance(colour, token(name));

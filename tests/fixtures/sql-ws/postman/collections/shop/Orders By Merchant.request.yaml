@@ -1,0 +1,22 @@
+# {{table}} stands where a name goes, so it is quoted as one; {{merchantId}} is a bound value.
+$kind: sql-request
+name: Orders By Merchant
+connection: "{{db}}"
+query: |-
+  SELECT id, status, amount, note, created_at
+  FROM {{table}}
+  WHERE merchant_id = {{merchantId}}
+  ORDER BY id
+scripts:
+  - type: test
+    language: text/javascript
+    code: |-
+      const rows = pm.response.json();
+
+      pm.test("merchant 1207 has four orders", function () {
+        pm.expect(rows.length).to.equal(4);
+        pm.expect(rows[0].id).to.equal(1001);
+        pm.expect(rows[1].note).to.equal("gift wrap");
+      });
+      pm.environment.set("firstOrder", String(rows[0].id));
+order: 10

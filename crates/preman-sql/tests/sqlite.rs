@@ -94,7 +94,7 @@ fn given_read_only_when_update_then_server_refuses_with_exit_3() {
         )))
         .expect_err("a read-only request refuses a write");
     assert_eq!(error.exit_code, Exit::Business);
-    assert!(error.message.contains("readonly"), "{}", error.message);
+    assert!(error.message.contains("read-only"), "{}", error.message);
 }
 
 #[test]

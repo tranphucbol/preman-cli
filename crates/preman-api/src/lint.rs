@@ -947,9 +947,16 @@ fn lint_sql(request: &Value, root: &str) -> Vec<LintFinding> {
         .and_then(Value::as_str)
         .unwrap_or_default();
     let mut dialect = Dialect::Mysql;
-    match load_connections(root).and_then(|all| all.named(name).cloned()) {
+    // A templated name is only known once an environment resolves it, at run time.
+    let named = load_connections(root).and_then(|all| {
+        Ok((!is_templated(name))
+            .then(|| all.named(name).cloned())
+            .transpose()?)
+    });
+    match named {
         Ok(connection) => {
-            if !is_templated(&connection.url)
+            if let Some(connection) = connection
+                && !is_templated(&connection.url)
                 && let Ok(known) = Dialect::of_url(&connection.url)
             {
                 dialect = known;

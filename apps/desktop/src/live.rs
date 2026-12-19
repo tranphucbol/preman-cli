@@ -199,10 +199,9 @@ impl Live {
                     .map_err(engine_error),
             ),
             EngineCall::FlowKinds => respond(id, Ok::<_, EngineError>(crate::flows::kinds())),
-            EngineCall::SqlConnections => respond(
-                id,
-                preman_api::sql::list_connections(host.root()).map_err(engine_error),
-            ),
+            EngineCall::SqlConnections => {
+                respond(id, preman_api::sql::list_connections(host.root()).map_err(engine_error))
+            }
             // The transaction is held by this engine process, which ran the statement.
             EngineCall::SqlFinish { hold_id, commit } => respond(
                 id,

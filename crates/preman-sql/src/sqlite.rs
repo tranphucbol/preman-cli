@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use preman_errors::{Exit, PremanError};
+use preman_errors::{Exit, PremanError, SourceLocation};
 use rusqlite::types::{Value as SqliteValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, params_from_iter};
 use serde_json::Value;
@@ -12,7 +12,7 @@ use crate::bind::Param;
 use crate::value::{self, Collector};
 use crate::{
     Column, Decision, Dialect, Ending, Finish, Interrupt, Query, SqlResult, Stop, WriteMode,
-    ending_for, rejected, timed_out,
+    ending_for, refused_write, rejected, timed_out,
 };
 
 const SCHEME: &str = "sqlite:";
@@ -100,7 +100,7 @@ pub(crate) async fn execute<F: Finish>(
     tokio::task::spawn_blocking(move || connection.execute_batch(end))
         .await
         .map_err(|error| PremanError::new(format!("the SQLite worker stopped: {error}")))?
-        .map_err(|error| failure(&error, None, 0))?;
+        .map_err(|error| failure(&error, None, 0, false))?;
     result.ending = ending_for(query.write, decision);
     Ok(result)
 }
@@ -115,7 +115,7 @@ fn statement(
     timeout_ms: u64,
     read_only: bool,
 ) -> Result<Outcome, PremanError> {
-    let fail = |error: rusqlite::Error| failure(&error, None, timeout_ms);
+    let fail = |error: rusqlite::Error| failure(&error, None, timeout_ms, read_only);
     if timeout_ms > 0 {
         connection
             .busy_timeout(Duration::from_millis(timeout_ms))
@@ -168,7 +168,12 @@ fn cell(value: ValueRef<'_>) -> Value {
     }
 }
 
-fn failure(error: &rusqlite::Error, interrupt: Option<Interrupt>, timeout_ms: u64) -> PremanError {
+fn failure(
+    error: &rusqlite::Error,
+    interrupt: Option<Interrupt>,
+    timeout_ms: u64,
+    read_only: bool,
+) -> PremanError {
     match error {
         rusqlite::Error::SqliteFailure(code, message) => {
             if code.code == rusqlite::ErrorCode::OperationInterrupted {
@@ -178,11 +183,43 @@ fn failure(error: &rusqlite::Error, interrupt: Option<Interrupt>, timeout_ms: u6
                     _ => timed_out(timeout_ms),
                 };
             }
+            // query_only refuses a write as a read-only database; say it the way the other
+            // dialects do, since the file itself is writable.
+            if read_only && code.code == rusqlite::ErrorCode::ReadOnly {
+                return refused_write();
+            }
             let text = message.clone().unwrap_or_else(|| code.to_string());
             rejected(&text, vec![format!("SQLite error {}", code.extended_code)])
         }
+        rusqlite::Error::SqlInputError {
+            error,
+            msg,
+            sql,
+            offset,
+        } => {
+            let (line, column) = line_column(sql, usize::try_from(*offset).unwrap_or(0));
+            rejected(msg, vec![format!("SQLite error {}", error.extended_code)]).with_location(
+                Some(SourceLocation {
+                    file: String::new(),
+                    line: u32::try_from(line).ok(),
+                    column: u32::try_from(column).ok(),
+                }),
+            )
+        }
         other => rejected(&other.to_string(), Vec::new()),
     }
+}
+
+/// SQLite counts an offset in bytes from 0.
+fn line_column(sql: &str, offset: usize) -> (usize, usize) {
+    let before = sql.get(..offset).unwrap_or(sql);
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |tail| tail.chars().count())
+        + 1;
+    (line, column)
 }
 
 #[cfg(test)]

@@ -19,10 +19,11 @@ const NO_ROWS_LABEL: &str = "no rows";
 /// The heading: which request, on which connection, at which url.
 pub fn sql_header_lines(path: &str, outcome: &SqlRunOutcome) -> Vec<String> {
     let call = format!("{SQL_METHOD_LABEL} {}", outcome.connection);
-    let mut target = format!("{} {}", outcome.dialect.label(), outcome.url);
-    if let Some(result) = &outcome.result {
-        target = format!("{} at {}", result.server, outcome.url);
-    }
+    // The server names itself once connected; before that the url is all there is.
+    let target = match &outcome.result {
+        Some(result) => format!("{} at {}", result.server, outcome.url),
+        None => outcome.url.clone(),
+    };
     vec![
         format!("{}  {}  {}", bold(path), dim("→"), cyan(&call)),
         dim(&target),
@@ -117,6 +118,14 @@ fn table_lines(names: &[&str], rows: &[Vec<Value>], out: &mut Vec<String>) {
         .zip(&widths)
         .map(|(name, width)| pad_end(name, *width))
         .collect();
+    // A column of figures reads right-aligned, DECIMAL and big integers too, which arrive as text.
+    let numeric: Vec<bool> = (0..names.len())
+        .map(|index| {
+            let column = || rows.iter().filter_map(|row| row.get(index));
+            column().all(|value| value.is_null() || is_figure(value))
+                && column().any(|value| !value.is_null())
+        })
+        .collect();
     out.push(bold(header.join(COLUMN_GAP).trim_end()));
     if rows.is_empty() {
         out.push(dim(NO_ROWS_LABEL));
@@ -126,14 +135,28 @@ fn table_lines(names: &[&str], rows: &[Vec<Value>], out: &mut Vec<String>) {
         let line: Vec<String> = row
             .iter()
             .zip(texts)
-            .zip(&widths)
-            .map(|((value, text), width)| match value {
+            .zip(widths.iter().zip(&numeric))
+            .map(|((value, text), (width, figures))| match value {
                 Value::Null => dim(&pad_end(text, *width)),
-                Value::Number(_) => pad_start(text, *width),
+                _ if *figures => pad_start(text, *width),
                 _ => pad_end(text, *width),
             })
             .collect();
         out.push(line.join(COLUMN_GAP).trim_end().to_owned());
+    }
+}
+
+fn is_figure(value: &Value) -> bool {
+    match value {
+        Value::Number(_) => true,
+        Value::String(text) => {
+            let digits = text.strip_prefix('-').unwrap_or(text);
+            let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+            !whole.is_empty()
+                && whole.bytes().all(|byte| byte.is_ascii_digit())
+                && fraction.bytes().all(|byte| byte.is_ascii_digit())
+        }
+        _ => false,
     }
 }
 

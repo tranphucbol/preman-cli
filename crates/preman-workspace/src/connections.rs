@@ -24,7 +24,8 @@ pub struct Connection {
     pub label: Option<String>,
 }
 
-/// The connections in file order, and the directory a relative `sqlite:` path resolves against.
+/// The connections in file order, and the directory a relative `sqlite:` path resolves against:
+/// the workspace root, where `postman/` and `.postman/` sit, so `sqlite:shop.db` is beside them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Connections {
     pub list: Vec<Connection>,
@@ -63,7 +64,7 @@ pub fn connections_path(root: &str) -> String {
 /// `root` is the workspace root, the directory holding `.postman/`.
 pub fn load_connections(root: &str) -> Result<Connections, PremanError> {
     let file = connections_path(root);
-    let base_dir = path::join(&[root, DOT_POSTMAN_DIR]);
+    let base_dir = root.to_owned();
     if !exists(&file) {
         return Ok(Connections {
             list: Vec::new(),

@@ -1,0 +1,4 @@
+$kind: collection
+name: shop
+description: SQL requests on the shop in seed.sql. Each names its connection through {{db}}, so the same
+  request runs on SQLite by default and on a live server with --var db=<connection>.

@@ -1,0 +1,18 @@
+# A write: it runs in a transaction that rolls back unless the run says --commit.
+$kind: sql-request
+name: Mark Shipped
+connection: "{{db}}"
+query: |-
+  UPDATE orders
+  SET status = 'shipped'
+  WHERE merchant_id = {{merchantId}} AND status = 'paid'
+settings:
+  mutationsEnabled: true
+scripts:
+  - type: test
+    language: text/javascript
+    code: |-
+      pm.test("two paid orders change", function () {
+        pm.expect(pm.response.rowsAffected).to.equal(2);
+      });
+order: 20

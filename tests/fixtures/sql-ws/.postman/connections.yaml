@@ -1,0 +1,11 @@
+# The databases the shop requests name. shop is the SQLite file beside postman/; the others are
+# live servers whose urls come from the environment, so nothing here names a real host.
+shop:
+  url: sqlite:shop.db
+  label: Shop on SQLite
+mysql:
+  url: "{{mysqlUrl}}"
+tidb:
+  url: "{{tidbUrl}}"
+postgres:
+  url: "{{postgresUrl}}"
