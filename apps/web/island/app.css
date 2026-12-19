@@ -237,6 +237,13 @@
   --color-method-kafka: #f2a56b;
   --color-method-sql: #b8d86b;
 
+  /* Each database's own colour, moved toward ink until its logo holds 3:1 on every surface. */
+  --color-brand-mysql: #4479a1;
+  --color-brand-mariadb: #5a7c89;
+  --color-brand-tidb: #dc1f16;
+  --color-brand-postgres: #4169e1;
+  --color-brand-sqlite: #4f778d;
+
   /* The flow canvas, its own small ladder because a card has to float over the ground the way
    * nothing else in a pane does. The ground is a step below the canvas and the card a small step
    * above it, the panel-to-control midpoint: its shadow and a faint halo ring lift it. Its header

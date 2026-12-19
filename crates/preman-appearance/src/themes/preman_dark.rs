@@ -37,6 +37,13 @@ pub static PREMAN_DARK: Theme = Theme {
         B("#f2a56b"), // method-kafka
         B("#b8d86b"), // method-sql
     ],
+    brands: [
+        B("#4479a1"), // brand-mysql
+        B("#5a7c89"), // brand-mariadb
+        B("#dc1f16"), // brand-tidb
+        B("#4169e1"), // brand-postgres
+        B("#4f778d"), // brand-sqlite
+    ],
     syntax: [
         B("#8a91a3"), // comment
         B("#9aa1b2"), // comment-doc

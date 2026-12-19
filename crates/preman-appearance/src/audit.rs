@@ -3,7 +3,7 @@
 
 use crate::color::{Rgb, contrast, luminance, ratio, rgb, target};
 use crate::oklab::perceptual_distance;
-use crate::theme::{SYNTAX_TOKENS, Theme, Variant};
+use crate::theme::{BRAND_TOKENS, SYNTAX_TOKENS, Theme, Variant};
 
 pub const SURFACE_MIN_STEP: f64 = 1.04;
 pub const SELECTED_TOLERANCE: f64 = 1.15;
@@ -91,6 +91,19 @@ pub fn audit_theme(theme: &Theme) -> Vec<String> {
             let distance = perceptual_distance(colour(left), colour(right));
             if distance < METHOD_MIN_DISTANCE {
                 violations.push(format!("{left} and {right} are {distance:.4} apart in OKLab"));
+            }
+        }
+    }
+
+    for token in BRAND_TOKENS {
+        for surface in SURFACE_TOKENS {
+            let measured = contrast(colour(token), colour(surface));
+            if measured < target::BRAND {
+                violations.push(format!(
+                    "{token} is {} on {surface}, below {}",
+                    ratio(measured),
+                    ratio(target::BRAND)
+                ));
             }
         }
     }
@@ -297,6 +310,19 @@ mod tests {
         let violations = audit_theme(&theme);
         assert!(
             violations.contains(&"method-post and method-kafka are 0.0000 apart in OKLab".to_owned()),
+            "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn given_a_brand_as_dark_as_its_logo_when_audited_then_it_says_so() {
+        let mut theme = preman_dark().clone();
+        theme.brands[4] = Cow::Borrowed("#003b57");
+        let violations = audit_theme(&theme);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.starts_with("brand-sqlite is ") && v.ends_with(" on canvas, below 3.00:1")),
             "{violations:?}"
         );
     }

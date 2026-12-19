@@ -24,6 +24,11 @@
   --color-method-grpc: #89dceb;
   --color-method-kafka: #f2a56b;
   --color-method-sql: #71c197;
+  --color-brand-mysql: #5585aa;
+  --color-brand-mariadb: #698896;
+  --color-brand-tidb: #df403b;
+  --color-brand-postgres: #5276e4;
+  --color-brand-sqlite: #5d8298;
   --color-flow-ground: #1c1c2a;
   --color-flow-dot: #312e45;
   --color-flow-data: #f0a35c;
@@ -101,6 +106,11 @@
   --color-method-grpc: #0373a0;
   --color-method-kafka: #745000;
   --color-method-sql: #5f714c;
+  --color-brand-mysql: #4479a1;
+  --color-brand-mariadb: #003545;
+  --color-brand-tidb: #dc150b;
+  --color-brand-postgres: #4169e1;
+  --color-brand-sqlite: #003b57;
   --color-flow-ground: #f2eae8;
   --color-flow-dot: #d8cdd0;
   --color-flow-data: #d7691d;
