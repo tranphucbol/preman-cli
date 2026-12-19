@@ -52,7 +52,11 @@ Shoot the same scene on the base commit and on your change, with the same densit
 window size, and compare the pair rather than one picture against memory. `git stash`, rebuild,
 shoot, `git stash pop`, rebuild, shoot.
 
+The pair is also the start of the reviewer's evidence; for a chain of actions record a clip instead
+of shooting a pair. Both are in [ui-evidence.md](ui-evidence.md).
+
 ## Where the pictures go
 
-A temp directory, never the repo. Evidence for a pull request goes on the `pr-evidence` branch
-(`CONTRIBUTING.md`), not in the change.
+A temp directory, never the repo. Evidence for a pull request is the video
+[ui-evidence.md](ui-evidence.md) builds, on the `pr-evidence` branch (`CONTRIBUTING.md`), not in
+the change.

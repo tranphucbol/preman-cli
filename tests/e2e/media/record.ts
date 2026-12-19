@@ -40,6 +40,9 @@ const GIF_FILTER =
   "[frames][palette]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle";
 /** When set, each scene is also written there as an MP4 a pull request can play; never committed. */
 const VIDEO_DIRECTORY_ENV = "PREMAN_MEDIA_VIDEO_DIR";
+/** When set, the GIF goes there instead of `MEDIA_DIRECTORY`, so a recording made as evidence for a
+ * pull request never touches the README's tracked GIFs. */
+const GIF_DIRECTORY_ENV = "PREMAN_MEDIA_GIF_DIR";
 const VIDEO_FILTER = "fps=30,scale='min(1600,iw)':-2:flags=lanczos,format=yuv420p";
 const VIDEO_CODEC = ["-c:v", "libx264", "-preset", "slow", "-crf", "24", "-movflags", "+faststart"];
 const CANVAS_PROPERTY = "--color-canvas";
@@ -178,8 +181,9 @@ async function startRecording(): Promise<Recording> {
         await shoot();
         const list = concatList(frames, seconds(), MAX_FRAME_SECONDS);
         writeFileSync(join(directory, CONCAT_FILE), list.script);
-        mkdirSync(MEDIA_DIRECTORY, { recursive: true });
-        const path = join(MEDIA_DIRECTORY, `${name}.gif`);
+        const gifs = process.env[GIF_DIRECTORY_ENV] ?? MEDIA_DIRECTORY;
+        mkdirSync(gifs, { recursive: true });
+        const path = join(gifs, `${name}.gif`);
         encode(directory, ["-filter_complex", GIF_FILTER, "-loop", "0", path]);
         const videos = process.env[VIDEO_DIRECTORY_ENV];
         if (videos) {
