@@ -152,6 +152,39 @@ export async function closeAll(): Promise<void> {
 }
 
 const SETTLE_PAUSE_MS = 100;
+/** `atRest`: two frames after the animations end, or this long when the page runs no frames. */
+const FRAME_TIMEOUT_MS = 250;
+
+/**
+ * Brings every animation on the page to its end and waits for that end to be painted, so a
+ * screenshot shows the page at rest. A popover's fade-in and a button's change of colour are CSS
+ * transitions, which record 078's hold does not catch; a shot taken the moment an assertion passes
+ * catches them midway, half transparent or between two colours.
+ */
+export async function atRest(): Promise<void> {
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        // An endless animation (a spinner) has no end, and is not what a shot is about.
+        const finite = document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+        for (const animation of finite) animation.finish();
+        return finite.every((animation) => animation.playState === "finished");
+      }),
+    { timeoutMsg: "the page never came to rest" },
+  );
+  await browser.executeAsync((timeout: number, done: () => void) => {
+    const timer = setTimeout(done, timeout);
+    // The second frame's callback runs after the first frame, the one drawing the end, is painted.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        done();
+      }),
+    );
+  }, FRAME_TIMEOUT_MS);
+}
 
 /** Where a row rests once the tree has stopped moving: a removed row slides its neighbours up. */
 export async function settled(name: string): Promise<{ x: number; y: number }> {

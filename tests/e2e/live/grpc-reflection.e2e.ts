@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { $, $$, browser, expect } from "@wdio/globals";
 
 import { GRPC_AUTHORITY_ENV, GRPC_ROW_COUNT, REFUSING_AUTHORITY_ENV } from "../grpc.js";
-import { MOD, closeAll, closeSettings, open, waitForTree } from "../support.js";
+import { MOD, atRest, closeAll, closeSettings, open, waitForTree } from "../support.js";
 
 // Server reflection in the window against the fake server (plan 037, phase 6): the proto chip
 // switches a request to its server's reflection, the picker lists what the server answers, a
@@ -31,7 +31,9 @@ const ACTION_ROWS = "#method-picker-rows [role=option][data-kind=action]";
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 async function shoot(name: string): Promise<void> {
-  if (SCREENSHOT_DIR) await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
+  if (!SCREENSHOT_DIR) return;
+  await atRest();
+  await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
 }
 
 function requestFile(): string {

@@ -4,7 +4,7 @@ import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
 import { GRPC_ROW_COUNT } from "../grpc.js";
-import { MOD, closeAll, closeSettings, open, waitForTree } from "../support.js";
+import { MOD, atRest, closeAll, closeSettings, open, waitForTree } from "../support.js";
 
 // Streaming gRPC in the window against the fake server (plan 037, phases 3 and 4): the picker
 // offers each stream with its kind, a server stream's messages land in the stream viewer, and a
@@ -20,7 +20,9 @@ const SENT = "#stream-viewer [data-event=sent]";
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 
 async function shoot(name: string): Promise<void> {
-  if (SCREENSHOT_DIR) await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
+  if (!SCREENSHOT_DIR) return;
+  await atRest();
+  await browser.saveScreenshot(join(SCREENSHOT_DIR, `${name}.png`));
 }
 
 /** Each StreamService row the picker offers: its method and the row's whole text. */
