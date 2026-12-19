@@ -116,13 +116,13 @@ the README shows. Commit both copies with the change.
 
 ## The guide and the website
 
-The website at <https://tranphucbol.github.io/preman-cli/> is built from `docs/guide/`,
+The website at <https://tranphucbol.github.io/preman/> is built from `docs/guide/`,
 `docs/reference.md`, `docs/media/` and the README's Documentation index, so it has no copy of the
 docs to keep in step ([120](docs/decisions/120-the-website-is-built-from-the-guide.md)). A new
 guide page goes in that index too, or the build fails. Run it locally with:
 
 ```sh
-bun run website          # http://localhost:4321/preman-cli/, rebuilt as you edit
+bun run website          # http://localhost:4321/preman/, rebuilt as you edit
 ```
 
 Publishing a release publishes the site. Behaviour lives in the guide page; the README changes only

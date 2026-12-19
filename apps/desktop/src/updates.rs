@@ -22,7 +22,7 @@ use crate::store::now_ms;
 
 pub const UPDATE_STATE_EVENT: &str = "update-state";
 /// Where every release publishes its manifests: the latest release's assets, so the URL never moves.
-const RELEASE_DOWNLOADS: &str = "https://github.com/tranphucbol/preman-cli/releases/latest/download/";
+const RELEASE_DOWNLOADS: &str = "https://github.com/tranphucbol/preman/releases/latest/download/";
 const AUTO_CHECK_KEY: &str = "autoCheckUpdates";
 const AUTO_CHECK_DEFAULT: bool = true;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);

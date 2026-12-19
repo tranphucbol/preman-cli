@@ -3,7 +3,7 @@ export const SITE_TAGLINE = "A lightweight API client that keeps your requests i
 export const SITE_DESCRIPTION =
   "A desktop app and a CLI that send gRPC, HTTP, Kafka and SQL requests kept as plain files in your repository. No server, no account.";
 
-export const REPOSITORY_SLUG = "tranphucbol/preman-cli";
+export const REPOSITORY_SLUG = "tranphucbol/preman";
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY_SLUG}`;
 export const REPOSITORY_BRANCH = "main";
 export const RELEASES_URL = `${REPOSITORY_URL}/releases`;
@@ -15,7 +15,7 @@ export const ISSUES_URL = `${REPOSITORY_URL}/issues/new`;
  * the sync writes into Markdown carry it themselves, through `withBase`.
  */
 export const SITE_ORIGIN = "https://tranphucbol.github.io";
-export const BASE_PATH = "/preman-cli/";
+export const BASE_PATH = "/preman/";
 
 /** Routes below `BASE_PATH`, without it. */
 export const DOCS_ROUTE = "/docs/";
@@ -26,7 +26,7 @@ export interface MediaSize {
   height: number;
 }
 
-/** A route as the browser asks for it: `/docs/` becomes `/preman-cli/docs/`. */
+/** A route as the browser asks for it: `/docs/` becomes `/preman/docs/`. */
 export function withBase(route: string): string {
   return `${BASE_PATH.replace(/\/$/, "")}${route}`;
 }

@@ -8,7 +8,7 @@ const MACOS: &str = "darwin";
 const OPEN_COMMAND: &str = "open";
 const BUNDLE_FLAG: &str = "-b";
 pub const APP_BUNDLE_ID: &str = "dev.preman.desktop";
-const RELEASES_URL: &str = "https://github.com/tranphucbol/preman-cli/releases/latest";
+const RELEASES_URL: &str = "https://github.com/tranphucbol/preman/releases/latest";
 
 /// What `spawnSync` reports: `status` is `None` when the process never ran or was signalled.
 pub struct Launch {

@@ -9,7 +9,7 @@ import {
   toStarlightPage,
 } from "../scripts/guide.js";
 
-const BLOB = "https://github.com/tranphucbol/preman-cli/blob/main";
+const BLOB = "https://github.com/tranphucbol/preman/blob/main";
 const README = `# preman
 
 ## Documentation
@@ -55,12 +55,12 @@ describe("readDocsIndex", () => {
 
 describe("rewriteLink", () => {
   test("given a guide page when rewritten then it is the page's route under the base path", () => {
-    expect(rewriteLink("cli.md#in-ci", "docs/guide/flows.md")).toBe("/preman-cli/docs/cli/#in-ci");
-    expect(rewriteLink("../reference.md#flows", "docs/guide/flows.md")).toBe("/preman-cli/docs/reference/#flows");
+    expect(rewriteLink("cli.md#in-ci", "docs/guide/flows.md")).toBe("/preman/docs/cli/#in-ci");
+    expect(rewriteLink("../reference.md#flows", "docs/guide/flows.md")).toBe("/preman/docs/reference/#flows");
   });
 
   test("given a GIF when rewritten then it is the copy the site serves", () => {
-    expect(rewriteLink("../media/flow.gif", "docs/guide/flows.md")).toBe("/preman-cli/media/flow.gif");
+    expect(rewriteLink("../media/flow.gif", "docs/guide/flows.md")).toBe("/preman/media/flow.gif");
   });
 
   test("given a file the site does not carry when rewritten then it opens on GitHub", () => {
@@ -68,7 +68,7 @@ describe("rewriteLink", () => {
       `${BLOB}/docs/decisions/116-flows-live-in-folders-of-postman-flows.md`,
     );
     expect(rewriteLink("../../tests/fixtures/ws/", "docs/guide/cli.md")).toBe(
-      "https://github.com/tranphucbol/preman-cli/tree/main/tests/fixtures/ws/",
+      "https://github.com/tranphucbol/preman/tree/main/tests/fixtures/ws/",
     );
   });
 
@@ -90,7 +90,7 @@ describe("rewriteLinks", () => {
     ].join("\n");
 
     expect(rewriteLinks(markdown, "docs/guide/flows.md").split("\n")).toEqual([
-      'See [the CLI](/preman-cli/docs/cli/) and <img src="/preman-cli/media/flow.gif" width="800">.',
+      'See [the CLI](/preman/docs/cli/) and <img src="/preman/media/flow.gif" width="800">.',
       "Write `[x](cli.md)` literally.",
       "```md",
       "[x](cli.md)",
@@ -110,10 +110,10 @@ describe("toStarlightPage", () => {
         "---",
         'title: "Flows"',
         'description: "Flows on a canvas."',
-        'editUrl: "https://github.com/tranphucbol/preman-cli/edit/main/docs/guide/flows.md"',
+        'editUrl: "https://github.com/tranphucbol/preman/edit/main/docs/guide/flows.md"',
         "---",
         "",
-        "Run [it](/preman-cli/docs/cli/).",
+        "Run [it](/preman/docs/cli/).",
         "",
       ].join("\n"),
     );
@@ -129,7 +129,7 @@ describe("docsOverview", () => {
     const overview = docsOverview(readDocsIndex(README));
 
     expect(overview).toContain("## Using preman");
-    expect(overview).toContain('href="/preman-cli/docs/install/"');
+    expect(overview).toContain('href="/preman/docs/install/"');
     expect(overview).toContain(`href="${BLOB}/docs/decisions/README.md"`);
   });
 });
