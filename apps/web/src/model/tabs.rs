@@ -163,6 +163,21 @@ impl Tab {
     }
 }
 
+/// A draft that reads the same as the file is no draft, so its dot goes: undoing a Format, a
+/// Beautify or a keystroke commits the file's own text again, and only Save used to clear it.
+fn drop_draft_matching_file(tab: &mut Tab) {
+    let Some(saved) = &tab.saved else {
+        return;
+    };
+    if tab.text.as_ref() == Some(&saved.text) {
+        tab.text = None;
+        tab.text_data = None;
+    }
+    if tab.text.is_none() && !tab.edits.is_empty() && project(&saved.data, &tab.edits) == saved.data {
+        tab.edits.clear();
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Tabs {
     pub tabs: Vec<Tab>,
@@ -347,6 +362,7 @@ impl Tabs {
         self.update(node_id, |tab| {
             tab.edits.retain(|existing| existing.path != edit.path);
             tab.edits.push(edit);
+            drop_draft_matching_file(tab);
         });
     }
 
@@ -356,6 +372,7 @@ impl Tabs {
                 tab.text = Some(text);
                 tab.text_data = None;
             }
+            drop_draft_matching_file(tab);
         });
     }
 
@@ -640,6 +657,51 @@ mod tests {
         assert_eq!(tab.edits, [edit("method", "POST"), edit("url", "host:1")]);
         assert!(tab.dirty());
         assert!(!tabs.get("b").unwrap().dirty());
+    }
+
+    #[test]
+    fn given_a_query_formatted_when_undone_back_to_the_file_then_the_tab_is_clean_again() {
+        let mut tabs = three();
+        let one_line = "UPDATE orders SET status = 'cancelled' WHERE status = 'pending'";
+        loaded(&mut tabs, "b", serde_json::json!({ "query": one_line }));
+        tabs.set_field("b", edit("query", "UPDATE\n  orders\nSET\n  status = 'cancelled'"));
+        assert!(tabs.get("b").unwrap().dirty());
+        tabs.set_field("b", edit("query", one_line));
+        assert!(!tabs.get("b").unwrap().dirty());
+    }
+
+    #[test]
+    fn given_two_fields_edited_when_one_is_put_back_then_the_tab_stays_dirty_until_both_are() {
+        let mut tabs = three();
+        loaded(&mut tabs, "b", serde_json::json!({"url": "file", "method": "GET"}));
+        tabs.set_field("b", edit("url", "draft"));
+        tabs.set_field("b", edit("method", "POST"));
+        tabs.set_field("b", edit("url", "file"));
+        assert!(tabs.get("b").unwrap().dirty());
+        tabs.set_field("b", edit("method", "GET"));
+        let tab = tabs.get("b").unwrap();
+        assert!(!tab.dirty());
+        assert!(tab.edits.is_empty());
+    }
+
+    #[test]
+    fn given_a_yaml_draft_when_typed_back_to_the_file_then_the_tab_is_clean_again() {
+        let mut tabs = three();
+        tabs.loaded(NodeDocument {
+            node_id: "b".to_owned(),
+            file: "/ws/b".to_owned(),
+            kind: DocumentKind::Request,
+            text: "url: file\n".to_owned(),
+            data: serde_json::json!({"url": "file"}),
+        });
+        tabs.set_text("b", "url: draft\n".into());
+        tabs.parsed_text("b", "url: draft\n", serde_json::json!({"url": "draft"}));
+        tabs.set_field("b", edit("url", "file"));
+        assert!(tabs.get("b").unwrap().dirty());
+        tabs.set_text("b", "url: file\n".into());
+        let tab = tabs.get("b").unwrap();
+        assert!(!tab.dirty());
+        assert_eq!(tab.text_data, None);
     }
 
     #[test]
