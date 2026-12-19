@@ -186,6 +186,9 @@ pub struct SessionStore {
     /// request writes it and the environment's name (record 133). A run's answer beats the
     /// scheme's guess until the window reloads: it is never written anywhere.
     pub sql_servers: Signal<HashMap<(String, Option<String>), String>>,
+    /// The brand each SQL request reaches in the session's environment, by node id, as the
+    /// engine last read it. Asked only while the sidebar and tabs draw logos (record 133).
+    pub sql_brands: Signal<HashMap<String, Option<String>>>,
     /// The workspace's engine stopped for good; Settings > Diagnostics reads it too.
     pub host_failure: Signal<Option<protocol::session::HostFailure>>,
     /// The watcher gave up: files still open and save, but outside edits go unseen. A warning,
@@ -288,6 +291,7 @@ impl SessionStore {
             flow_defaults: Signal::new(None),
             flow_scripts_write: Signal::new(HashMap::new()),
             sql_servers: Signal::new(HashMap::new()),
+            sql_brands: Signal::new(HashMap::new()),
             host_failure: Signal::new(None),
             degraded: Signal::new(None),
             pick_method: Signal::new(None),

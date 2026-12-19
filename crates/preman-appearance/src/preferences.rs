@@ -11,6 +11,7 @@ use crate::alerts::AlertPosition;
 use crate::apply::{Appearance, DEFAULT_EDITOR_FONT_SIZE};
 use crate::density::{DEFAULT_DENSITY, Density};
 use crate::islands::{WindowStyle, window_background};
+use crate::sql_mark::SqlMark;
 use crate::theme::Theme;
 use crate::themes::{DEFAULT_THEME_ID, theme};
 
@@ -28,6 +29,7 @@ pub struct Preferences {
     pub font_mono: Option<String>,
     pub font_sans: Option<String>,
     pub alert_position: AlertPosition,
+    pub sql_mark: SqlMark,
 }
 
 impl Default for Preferences {
@@ -40,6 +42,7 @@ impl Default for Preferences {
             font_mono: None,
             font_sans: None,
             alert_position: AlertPosition::BottomRight,
+            sql_mark: SqlMark::Label,
         }
     }
 }
@@ -112,6 +115,18 @@ impl<'de> Deserialize<'de> for AlertPosition {
     }
 }
 
+impl Serialize for SqlMark {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for SqlMark {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(SqlMark::parse(&String::deserialize(deserializer)?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,11 +158,19 @@ mod tests {
     }
 
     #[test]
+    fn given_a_stored_sql_mark_when_read_then_logo_holds_and_an_unknown_one_is_the_label() {
+        let logo: Preferences = serde_json::from_str(r#"{"sqlMark":"logo"}"#).unwrap_or_default();
+        assert_eq!(logo.sql_mark, SqlMark::Logo);
+        let odd: Preferences = serde_json::from_str(r#"{"sqlMark":"emoji"}"#).unwrap_or_default();
+        assert_eq!(odd.sql_mark, SqlMark::Label);
+    }
+
+    #[test]
     fn given_defaults_when_serialised_then_electron_shape() {
         let json = serde_json::to_string(&Preferences::default()).unwrap_or_default();
         assert_eq!(
             json,
-            r#"{"themeId":"preman-dark","density":"default","windowStyle":"islands","editorFontSize":12.0,"fontMono":null,"fontSans":null,"alertPosition":"bottom-right"}"#
+            r#"{"themeId":"preman-dark","density":"default","windowStyle":"islands","editorFontSize":12.0,"fontMono":null,"fontSans":null,"alertPosition":"bottom-right","sqlMark":"label"}"#
         );
         assert_eq!(Preferences::default().window_background(), "#20232c");
         assert_eq!(Preferences::default().bar_height_px(), 40.0);

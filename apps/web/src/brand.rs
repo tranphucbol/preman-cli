@@ -2,9 +2,20 @@
 //! viewbox, each in its `--color-brand-*` token, which the theme generator fits to 3:1 on every
 //! surface a logo sits on. The logos are trademarks of their owners; the README says so.
 
-use dioxus::prelude::*;
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use crate::icons;
+use appearance::sql_mark::SqlMark;
+use dioxus::prelude::*;
+use protocol::EngineCall;
+
+use crate::bridge;
+use crate::icons::{self, ICON_SIZE};
+use crate::method::{SQL_CLASS, SQL_LABEL};
+use crate::session::SessionStore;
+use crate::shell::AppearanceStore;
+use crate::token_box::session_environment;
+use crate::workspace::WorkspaceStore;
 
 const SIMPLE_ICONS_VIEW_BOX: &str = "0 0 24 24";
 const PHOSPHOR_VIEW_BOX: &str = "0 0 256 256";
@@ -94,6 +105,63 @@ pub fn brand_glyph(slug: Option<&str>, size: u32, class: &str) -> Element {
             }
         },
     }
+}
+
+/// What a SQL request's sidebar row and tab draw in the verb's place: `SQL` in the verb colour, or
+/// with the logo preference the logo of the database it reaches in the session's environment.
+#[component]
+pub fn SqlMarkGlyph(node_id: String, class: &'static str) -> Element {
+    let appearance = use_context::<AppearanceStore>();
+    let session = use_context::<SessionStore>();
+    if (appearance.preferences)().sql_mark == SqlMark::Label {
+        return rsx! {
+            span { class: "font-mono text-2xs {SQL_CLASS} {class}", "data-sql-mark": SqlMark::Label.as_str(), "{SQL_LABEL}" }
+        };
+    }
+    let slug = session.sql_brands.read().get(&node_id).cloned().flatten();
+    let name = slug.as_deref().and_then(brand).map_or(SQL_LABEL, |mark| mark.name);
+    rsx! {
+        span {
+            class: "flex items-center {class}",
+            title: name,
+            "data-sql-mark": SqlMark::Logo.as_str(),
+            {brand_glyph(slug.as_deref(), ICON_SIZE, "")}
+            span { class: "sr-only", "{name}" }
+        }
+    }
+}
+
+/// Keeps `sql_brands` current while the logo preference is on: asked again when the environment,
+/// the catalog or a variable changes, and never asked while the rows show the label.
+#[component]
+pub fn SqlBrandsReader() -> Element {
+    let appearance = use_context::<AppearanceStore>();
+    let workspace = use_context::<WorkspaceStore>();
+    let mut session = use_context::<SessionStore>();
+    let logo = (appearance.preferences)().sql_mark == SqlMark::Logo;
+    let environment = session_environment(session);
+    let revision = Rc::as_ptr(&workspace.tree.read()) as usize;
+    let writes = (session.variable_writes)();
+    let mut asked = use_signal(|| 0_u32);
+    let question = (logo, environment, revision, writes);
+    use_effect(use_reactive!(|question| {
+        let (logo, environment, _, _) = question;
+        asked += 1;
+        if !logo {
+            return;
+        }
+        let mine = *asked.peek();
+        spawn(async move {
+            let answer = bridge::engine::<HashMap<String, Option<String>>>(EngineCall::SqlBrands { environment }).await;
+            // A failed read leaves the last answer: the rows keep their logos rather than blink.
+            if let Ok(brands) = answer
+                && *asked.peek() == mine
+            {
+                session.sql_brands.set(brands);
+            }
+        });
+    }));
+    rsx! {}
 }
 
 // Simple Icons 16.36, unmodified.
