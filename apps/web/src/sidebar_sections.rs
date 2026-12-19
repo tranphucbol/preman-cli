@@ -33,9 +33,13 @@ pub(crate) const CARET_OPEN: &str = "text-glyph transition-transform duration-(-
 pub(crate) const CARET_FOLDED: &str = "text-glyph transition-transform duration-(--duration-glyph) ease-out";
 /// A lower section is as tall as its rows and gives way only when Collections reaches its floor;
 /// then it scrolls. Environments keeps its rows, up to a third of the column, so a long Agents
-/// list cannot squeeze the environments down to one row.
+/// list cannot squeeze the environments down to one row. A shrinking section stops at its header:
+/// at zero height the header would still paint, over the section under it.
 const AGENTS_SECTION_ID: &str = "sidebar-agents";
-const LOWER: &str = "flex min-h-0 shrink flex-col border-t border-line";
+const LOWER: &str = "flex min-h-tab shrink flex-col border-t border-line";
+/// The mocks' list is the column's last and gives way like Agents, so a short window keeps both
+/// headers and scrolls the endpoints instead of cutting them off at the bottom.
+const MOCKS: &str = "flex max-h-[35%] min-h-tab shrink flex-col border-t border-line";
 pub(crate) const ENVIRONMENTS: &str = "flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-line";
 pub(crate) const LOWER_FOLDED: &str = "flex shrink-0 flex-col border-t border-line";
 /// The gap under the last row is a pseudo-element, not padding: padding would hold a shutting
@@ -396,9 +400,11 @@ pub fn AgentsSection() -> Element {
     let off = matches!(live.state, McpState::Off);
     let list = agents::agents(&live);
     drop(live);
+    // A one-line note has nothing to scroll: shrunk, it would show half a line under the header.
+    let note = off || list.is_empty();
     let now = (store.now)();
     rsx! {
-        section { id: AGENTS_SECTION_ID, class: if fold.present() { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
+        section { id: AGENTS_SECTION_ID, class: if fold.present() && !note { LOWER } else { LOWER_FOLDED }, aria_label: "Agents",
             div { class: HEADER,
                 SectionToggle { section: Section::Agents, label: "Agents" }
             }
@@ -475,7 +481,7 @@ pub fn MockSection() -> Element {
         overlay.set(Some(Overlay::CodeMock { key }));
     };
     rsx! {
-        section { id: "sidebar-mock", class: if fold.present() && listed { ENVIRONMENTS } else { LOWER_FOLDED }, aria_label: "Mocks",
+        section { id: "sidebar-mock", class: if fold.present() && listed { MOCKS } else { LOWER_FOLDED }, aria_label: "Mocks",
             div { class: HEADER,
                 SectionToggle { section: Section::Mock, label: "Mocks" }
                 div { class: "flex-1" }
