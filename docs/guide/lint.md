@@ -93,6 +93,8 @@ variables and every script: the text is underlined where it fails, its line numb
 colour, and a row under the editor names the line and column. Click the row, or press `F8`, to
 put the caret there.
 
+<img src="../media/lint.gif" alt="A comma deleted from Login's JSON body: the next line is underlined, the tooltip and the row under the editor name it, and typing the comma back clears it" width="900">
+
 It does not say whether a `{{token}}` resolves. A variable a script sets on one request and reads on the next
 is unresolved at rest for good reason, and a linter that flagged it would be wrong far more often
 than right. See [ADR 057](../decisions/057-lint-restates-the-runner-rather-than-running-it.md).

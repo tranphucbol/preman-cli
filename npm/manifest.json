@@ -1,7 +1,7 @@
 {
   "name": "preman",
   "description": "Run Postman-format (filesystem) gRPC and HTTP requests from the CLI",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tranphucbol/preman-cli.git"

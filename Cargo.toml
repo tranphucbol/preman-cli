@@ -9,7 +9,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 publish = false
-license = "MIT"
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 # The workspace's own crates (ADR-066). `preman-appearance`'s default feature is its palette

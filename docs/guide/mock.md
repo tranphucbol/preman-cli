@@ -8,6 +8,8 @@ server** pane, and an agent can run it over [MCP](mcp.md). Every rule, header an
 [decision 122](../decisions/122-one-local-listener-mocks-and-captures.md) explains why it is built
 this way.
 
+<img src="../media/mock.gif" alt="Starting the mock server, sending Login to it, and reading the call it kept in the Mock server pane" width="900">
+
 ## Examples are the routes
 
 An example is the `.example.yaml` file Postman's Local View writes for a request, under the

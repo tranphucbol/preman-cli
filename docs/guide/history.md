@@ -6,6 +6,8 @@ can read an old response again, compare it with today's, copy the request as a c
 once more. [Decision 095](../decisions/095-the-app-keeps-a-request-history-in-sqlite.md) explains
 why it is built this way.
 
+<img src="../media/history.gif" alt="Sending Login and Profile, opening History with Cmd+Y, and sending the older Login again" width="900">
+
 ## Opening it
 
 - the clock button at the top of the sidebar,
