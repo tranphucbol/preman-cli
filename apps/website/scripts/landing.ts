@@ -3,7 +3,7 @@
 
 export const HERO_TITLE = "Run a Postman workspace from the terminal or a desktop app";
 export const HERO_LEAD =
-  "preman reads the .postman/ and postman/ files checked into your repository and runs them locally: HTTP and unary gRPC, Postman scripts and tests, environments and CI reports, without the paid Postman runner.";
+  "preman reads the .postman/ and postman/ files checked into your repository and runs them locally: HTTP and gRPC, streams included, Postman scripts and tests, environments and CI reports, without the paid Postman runner.";
 export const INSTALL_COMMAND = "npm install -g preman";
 
 export interface Highlight {
@@ -15,13 +15,13 @@ export interface Highlight {
 
 export const HIGHLIGHTS: readonly Highlight[] = [
   {
-    title: "Unary gRPC and HTTP",
-    text: "A request's .proto or embedded descriptor, multipart, urlencoded, binary and GraphQL bodies, and server-sent events.",
+    title: "gRPC and HTTP",
+    text: "Unary and streaming gRPC from a request's .proto, its embedded descriptor or server reflection, multipart, urlencoded, binary and GraphQL bodies, and server-sent events.",
     page: "cli#what-runs",
   },
   {
     title: "Postman's scripts, as written",
-    text: "Pre-request and post-response scripts, pm.test, pm.sendRequest, and Lodash, CryptoJS and Moment.",
+    text: "Pre-request, post-response and onMessage scripts, pm.test, pm.sendRequest, and Lodash, CryptoJS and Moment.",
     page: "reference#scripts",
   },
   {

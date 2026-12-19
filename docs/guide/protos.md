@@ -43,7 +43,9 @@ be combined with `--descriptor`. Keep the choice by picking the method in the ap
 import: the proto it finds through `-import-path` becomes the request's `schema.location`, declared.
 
 **Generate example** in the app's **Message** tab builds the message from the same schema Send would
-use, the draft on screen included: the request's proto file, else its embedded descriptor. A request
+use, the draft on screen included: the request's proto file, else its embedded descriptor, or the
+server's answer for a request that uses [server reflection](#server-reflection). For a client or
+bidirectional stream it writes an array of one message. A request
 that sends can always generate, and one that cannot send fails to generate with the same error.
 
 ## The proto chip
@@ -59,6 +61,7 @@ loads, read from the tab as it stands, unsaved edits included:
 | `echo.proto · does not load` | the file does not compile and the failure has no line           |
 | `descriptor only`            | no `schema.location`; Send uses the embedded `methodDescriptor` |
 | `choose a proto`             | neither: the request cannot be sent yet                         |
+| `Reflection`                 | `schema.source: reflection`: Send asks the server               |
 
 A missing or broken proto's dot is amber when the request embeds a descriptor to fall back to, and
 red when it does not. Clicking the chip opens a card with the proto's name and method count
@@ -75,6 +78,37 @@ one from it. **Manage protos** opens **Protos** scrolled to the proto's row, unf
 the workspace does not declare, the button is **Declare in Protos** and opens the pane with the
 declaration staged. See [record 088](../decisions/088-the-requests-proto-is-shown-in-the-method-bar.md).
 
+## Server reflection
+
+A request can do without a proto when its server serves gRPC server reflection: with
+`schema.source: reflection` it asks the server for its schema each time it runs, and nothing the
+server answers is written to disk:
+
+```yaml
+methodPath: test.echo.StreamService.Download
+schema:
+  source: reflection
+```
+
+**Use server reflection** on the proto chip's card writes that, keeping `schema.location` and the
+embedded descriptor in the file untouched and unread. The chip then reads `Reflection` and does not
+ask the server until its card or the method picker opens; until then its dot is grey. **Choose a
+.proto file…** goes back to a proto and removes `schema.source`.
+
+The method picker of such a request lists the methods the server reflects, grouped under its
+address, each noted with its stream kind. When the server did not answer, the picker says why under
+**Not loaded** and offers **Ask the server again**. The app keeps the server's answer while the
+workspace is open, so Send, **Generate example** and the picker do not ask again each time; **Ask
+the server again** drops it.
+
+`preman run <request> --reflect` asks the server for one run, whatever the request declares, and
+cannot be combined with `--proto` or `--descriptor`. A paste of a `grpcurl` with no `-proto` imports
+as a reflected request. The reflection call carries the request's metadata, its auth included, and
+a server that does not serve reflection fails the run with `server reflection failed`. `preman lint`
+warns `grpc-schema-reflection` on such a request, because its method cannot be checked offline. See
+[Server reflection](../reference.md#server-reflection) and
+[record 129](../decisions/129-server-reflection-is-asked-at-run-time-and-never-written.md).
+
 ## Picking a method
 
 The method picker beside the method field (**Pick a gRPC method**) lists methods grouped under the
@@ -84,8 +118,8 @@ proto that defines them, so two services with the same name in different files r
 - the request's own proto when the workspace does not declare it, under its path and _not declared_.
   Choosing one of its methods also opens **Protos** with the declaration staged, so declaring it is
   one **Apply** away;
-- streaming methods, listed with _streaming, not supported_: they are in the proto, and Send refuses
-  them;
+- streaming methods among the others, each noted with its kind: _client stream_, _server stream_
+  or _bidi stream_;
 - last, under **Not loaded**, each declared proto that gave no methods, tagged the way the **Protos**
   pane tags it (`missing`, `failed · 5:1`, `failed · common.proto:5:1`). Choosing one opens
   **Protos**, where its row says why.

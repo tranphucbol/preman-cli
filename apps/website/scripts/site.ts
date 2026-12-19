@@ -1,7 +1,7 @@
 export const SITE_TITLE = "preman";
 export const SITE_TAGLINE = "Run your Postman workspace from the terminal, CI and a desktop app";
 export const SITE_DESCRIPTION =
-  "A CLI and a desktop app that run the HTTP and unary gRPC requests of a Postman workspace saved as files, with no account and no cloud.";
+  "A CLI and a desktop app that run the HTTP and gRPC requests of a Postman workspace saved as files, with no account and no cloud.";
 
 export const REPOSITORY_SLUG = "tranphucbol/preman-cli";
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY_SLUG}`;

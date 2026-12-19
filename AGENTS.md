@@ -1,8 +1,8 @@
 # preman - Agent Guidelines
 
 CLI and desktop app that run requests from a Postman filesystem-format workspace (`.postman/` +
-`postman/`). Unary gRPC and HTTP. See `README.md` for behaviour; this file is about how to change
-the code.
+`postman/`). gRPC, unary and streaming, and HTTP. See `README.md` for behaviour; this file is about
+how to change the code.
 
 preman is one Cargo workspace (record 064). The engine is the libraries under `crates/`;
 `apps/cli` is the `preman` binary in front of it, and `apps/desktop` is the Tauri window in front
@@ -69,7 +69,10 @@ crates/                          the engine; no crate here depends on preman-pro
   preman-auth/, preman-data/     auth rendering; --iteration-data rows (JSON, CSV)
   preman-tls/                    the --ssl-* layers and the rustls config both transports share
   preman-http/                   target and URL, bodies, cookies, redirects, compression, SSE
-  preman-protobuf/, preman-grpc/ .proto loading as protobufjs did it; schema, target, unary call
+  preman-protobuf/, preman-grpc/ .proto loading as protobufjs did it; schema, target, server
+                                 reflection, the unary call and the streaming call
+  preman-grpc-fake/              test support only: a gRPC server with unary and streaming methods
+                                 and server reflection, for the tests and the e2e suites
   preman-runner/                 run a selection end to end: scripts, interpolate, invoke, write back
   preman-report/                 the json, junit and xml reports of a finished run
   preman-api/                    what a front end calls: catalog, edits, mutations, inspect, lint,

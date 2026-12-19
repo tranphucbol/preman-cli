@@ -4,11 +4,11 @@
 
 # preman
 
-**Run a Postman Local View workspace, unary gRPC included, from the terminal or a desktop app**
+**Run a Postman Local View workspace, gRPC included, from the terminal or a desktop app**
 
 A CLI and a desktop app that read the `.postman/` and `postman/` files checked into your repository
-and run them locally: HTTP and unary gRPC, Postman scripts and tests, environments, and CI reports,
-without the paid Postman runner.
+and run them locally: HTTP and gRPC, streams included, Postman scripts and tests, environments, and
+CI reports, without the paid Postman runner.
 
 [![Release](https://img.shields.io/github/v/release/tranphucbol/preman-cli?color=orange)](https://github.com/tranphucbol/preman-cli/releases/latest)
 [![npm](https://img.shields.io/npm/v/preman?color=cb3837&logo=npm)](https://www.npmjs.com/package/preman)
@@ -47,9 +47,10 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
 
 ## Highlights
 
-- [Unary gRPC and HTTP](docs/guide/cli.md#what-runs): a request's `.proto` or embedded descriptor;
-  multipart, `urlencoded`, binary and GraphQL bodies; server-sent events. Kafka produce and
-  group-free reads from the CLI, with protobuf and Avro values.
+- [gRPC and HTTP](docs/guide/cli.md#what-runs): unary, server, client and bidirectional gRPC
+  streams, with the schema from a request's `.proto`, its embedded descriptor or the server's
+  reflection; multipart, `urlencoded`, binary and GraphQL bodies; server-sent events. Kafka produce
+  and group-free reads from the CLI, with protobuf and Avro values.
 - [Postman's scripts, as written](docs/reference.md#scripts): pre-request, post-response and
   `onMessage`, `pm.test`, `pm.sendRequest`, and Lodash, CryptoJS, Moment and the other common
   libraries.
@@ -95,6 +96,11 @@ takes one, header names and common values in the HTTP headers grid, a gRPC messa
 values from its schema, and in scripts the `pm` API, the packages `require()` loads, the sandbox's
 JavaScript built-ins and the names a `pm.environment.get('…')` can read. A variable suggestion shows
 its name and the scope it comes from, never its value.
+
+A gRPC stream shows each message as it arrives, sent and received, and in the app a client or
+bidirectional stream stays open: **Send message** sends the next one and **End streaming** closes
+your side. A request whose schema is `source: reflection` asks the server for its methods and
+messages when it runs, and `preman run --reflect` does the same for one run.
 
 ## Install
 
@@ -225,8 +231,10 @@ the record of the port.
 
 ## Not supported
 
-- Streaming gRPC (client, server or bidirectional), gRPC server reflection, WebSocket and other
-  request kinds; a collection run reports them instead of executing them.
+- WebSocket and other request kinds; a collection run reports them instead of executing them.
+- An interactive gRPC stream, where you send further messages and end it yourself, outside the
+  desktop app: the CLI, MCP and flows send a request's messages and then end its side of the
+  stream.
 - Linux arm64 and Windows arm64 builds of the desktop app.
 
 ## Contributing

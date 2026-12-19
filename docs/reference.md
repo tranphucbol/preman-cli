@@ -61,7 +61,7 @@ preman mock calls <id> [--as-command]
 | `--iteration-data <path>`        | Load iteration rows from a `.json` or `.csv` file.                                                                                                                   |
 | `--delay-request <ms>`           | Delay between requests, including iteration boundaries. The default is `0`.                                                                                          |
 | `--timeout <ms>`                 | Whole-run budget when paired with `--timeout-request`; `0` means unbounded. Alone, temporarily retains its old per-request meaning and prints a deprecation warning. |
-| `--timeout-request <ms>`         | Per-request deadline. The default is `600000`.                                                                                                                       |
+| `--timeout-request <ms>`         | Per-request deadline. The default is `600000`. A gRPC stream's covers the whole call and is sent as `grpc-timeout`.                                                  |
 | `--timeout-script <ms>`          | Per-script deadline. The default is `5000`.                                                                                                                          |
 | `--var <key=value>`              | Set a local variable at the highest precedence. Repeatable.                                                                                                          |
 | `--safe-eval`                    | Expose `eval` to scripts, for the `eval(pm.environment.get("lib_code"))` library idiom. Also settable as `safeEval: true` in `.postman/preman.yaml`.                 |
@@ -70,6 +70,7 @@ preman mock calls <id> [--as-command]
 | `--descriptor`                   | For gRPC, use the embedded descriptor instead of the `.proto` file.                                                                                                  |
 | `--proto <file>`                 | For gRPC, send with this `.proto` for one run instead of the request's schema. Nothing is written. Cannot be combined with `--descriptor`.                           |
 | `--import-path <dir>`            | Where a relative `--proto` and its imports are looked up, after the current directory. Repeatable.                                                                   |
+| `--reflect`                      | For gRPC, ask the server for the schema ([server reflection](#server-reflection)) for one run. Nothing is written. Not with `--proto` or `--descriptor`.             |
 | `--bail`                         | Stop a collection or folder run at the first failure.                                                                                                                |
 | `-r, --reporter <name>`          | Select a reporter. Repeat the flag or comma-separate names.                                                                                                          |
 | `--reporter-json-export <path>`  | Write the JSON reporter output to a file.                                                                                                                            |
@@ -305,8 +306,10 @@ neither table knows becomes a warning.
 ### What a grpcurl becomes
 
 Positional one is `url`, positional two is `methodPath` with `/` rewritten to `.`. `-d` becomes
-`message.content`; `-H` and `-rpc-header` become `metadata`. `-d @` is refused, because the message
-would be read from standard input at run time and there is none.
+`message.content`; `-H`, `-rpc-header` and `-reflect-header` become `metadata`, because preman sends
+a request's metadata on the reflection call as well. `-use-reflection` is accepted and dropped: it
+is what a paste with no `-proto` means anyway. `-d @` is refused, because the message would be read
+from standard input at run time and there is none.
 
 `-proto` is not a request field. It is fed to the same planner `preman protos` uses, so a proto on
 disk is declared — relative when it is in the workspace's own checkout, through a shared link when it
@@ -318,11 +321,12 @@ is outside it — and the imported request runs on the first send. A relative
 | -------------------------- | ------------------------------------------------------------------------------- | ------------------------- |
 | `-proto`, file on disk     | `schema: {source: file, location}`, a `resources.yaml` entry, a link if outside | yes                       |
 | `-proto`, file not on disk | `schema.location` verbatim, and a warning naming `preman protos link`           | not until the link exists |
-| no `-proto`                | no `schema`, and a warning quoting the `no usable schema for` error a run hits  | no                        |
+| no `-proto`                | `schema: {source: reflection}`, and no warning                                  | if the server reflects    |
 
-The third case relies on gRPC server reflection, which `preman` does not do. It is imported anyway,
-because the target, metadata, and message are worth keeping, and it names the method it cannot find
-when the run reaches schema resolution. No `methodDescriptor` is ever generated
+The third case relies on gRPC server reflection, as grpcurl does: the request asks the server for
+its schema each time it runs ([Server reflection](#server-reflection),
+[ADR 129](decisions/129-server-reflection-is-asked-at-run-time-and-never-written.md)). No
+`methodDescriptor` is ever generated, and nothing the server answers is written
 ([ADR 006](decisions/006-never-regenerate-methoddescriptor.md)).
 
 `grpcurl list` and `grpcurl describe` are refused: neither is a request.
@@ -377,12 +381,13 @@ A multipart body warns: `curl` generates its own boundary, so the bytes will dif
 
 | Request field              | Command                                                      |
 | -------------------------- | ------------------------------------------------------------ |
-| `message.content`          | `-d '<json>'`                                                |
+| `message.content`          | `-d '<json>'`; an array as one `-d`, objects space-separated |
 | `metadata`                 | `-H 'key: value'`, keys lowercased                           |
 | `auth`                     | its resolved metadata entry                                  |
 | a plaintext target         | `-plaintext`                                                 |
 | `--ssl-*` and `-k`         | `-insecure`, `-cacert`, `-cert`, `-key`                      |
 | a `.proto`-resolved method | `-proto <path>` and one `-import-path` per include directory |
+| a reflected schema         | no `-proto`: grpcurl reflects by default                     |
 | `url` and `methodPath`     | the two positionals, `authority` and `pkg.Service/Method`    |
 
 `-proto` and `-import-path` are absolute paths on this machine, which is warned: the declaration
@@ -1000,8 +1005,89 @@ are all `1`. A proxy that refused the call, or a response `preman` could not par
 
 ## gRPC
 
-Only unary gRPC methods are supported. Streaming methods are rejected before invocation and name
-the unsupported method.
+Unary, server-streaming, client-streaming and bidirectional methods all run. Which one a request
+is comes from its method's schema, not from the request file: every gRPC request is one
+`$kind: grpc-request`.
+
+### Streaming methods
+
+A client-streaming or bidirectional request's `message.content` is one object or a JSON array of
+them. An array is sent element by element, in order, and then the request ends its side of the
+stream (half-close); one object is sent as one message. An array on a unary or server-streaming
+method is refused when the message is encoded, as it always was, and `preman lint` reports it as
+`grpc-message-array`
+([ADR 128](decisions/128-a-grpc-stream-is-a-request-whose-messages-are-frames.md)).
+
+The CLI prints each received message as pretty JSON as it arrives, then a status line that counts
+them, such as `✓ OK · 3 messages 10ms`. `--verbose` labels the sent messages `↑ sent` and the
+received ones `↓ received`, and adds the metadata and the trailers. A unary call prints as it
+always did.
+
+The response of a stream is the JSON array of the messages it received, newest last. It keeps the
+newest 10,000 messages that fit in 10 MiB, as a Kafka read does; when earlier ones were dropped the
+run warns `N earlier messages were left out of the response; scripts and the report see the newest
+M`. `onMessage` runs once per received message, with `pm.message` and `pm.response.messages` holding
+that one message; while it runs, the next message is not read. `afterResponse` and its tests run
+once, when the stream ends, with `pm.response.messages` holding every kept message. A stream's
+`return_code` is read from its last received message.
+
+The JSON report of a stream has `messages` (the kept messages), `sent`, `received` and `leftOut`
+(the counts) in place of a unary call's `response`.
+
+`--timeout-request` covers the whole call of a stream and is sent to the server as `grpc-timeout`.
+The desktop app, MCP and flows bound only the wait for the response headers and send no
+`grpc-timeout`, so an open stream lasts until the server ends it or you cancel it.
+
+Ctrl-C during `preman run` cancels the request in flight, for any request, and prints
+`cancelling the request; Ctrl-C again to quit at once`; a second Ctrl-C exits `2` at once. A
+cancelled stream is a finished one: its status is `CANCELLED`, it warns
+`the stream was cancelled after N messages`, `afterResponse` and its tests run on what arrived, and
+the exit code is decided as for an `OK` stream. A cancelled unary call still exits `2`.
+
+A stream that ends with a status other than `OK` is refused like a unary call
+([When the call is refused](#when-the-call-is-refused)), whatever it received first.
+
+In the desktop app a stream's Body tab is a stream viewer: one row per message, `↑ sent` and
+`↓ received`, newest first, with a header that counts them. Send on a client-streaming or
+bidirectional request opens an interactive stream: the request's messages are sent and the stream
+stays open, the Message editor's toolbar shows **Send message**, which sends what the editor holds,
+and **End streaming**, which half-closes, and the request bar's Send stays **Cancel** until the
+stream ends. A message that does not encode fails that send, not the stream. The CLI, MCP and flows
+always half-close after the request's messages.
+
+### Server reflection
+
+```yaml
+schema:
+  source: reflection
+```
+
+A request with `schema.source: reflection` carries no schema of its own: each time it runs, preman
+asks the server for the files that define its service through the gRPC server reflection service,
+`grpc.reflection.v1` and then `grpc.reflection.v1alpha` when the server does not implement v1. The
+reflection call carries the request's resolved metadata, its `auth` included, and runs within the
+request's timeout. `google/protobuf/*` files the server does not send are filled in from the copies
+preman ships. `schema.location` and `methodDescriptor` are left as they are and not read. Postman's
+own spelling of a reflected request is not known; this is preman's
+([ADR 129](decisions/129-server-reflection-is-asked-at-run-time-and-never-written.md)).
+
+`preman run <request> --reflect` asks the server for one run whatever the request declares, and
+cannot be combined with `--proto` or `--descriptor`. Nothing the server answers is ever written:
+not a `.proto`, not a `methodDescriptor`
+([ADR 006](decisions/006-never-regenerate-methoddescriptor.md)).
+The target line of such a run ends in `schema reflection`, and the JSON report's `schemaSource` is
+`reflection`, beside `proto-file` and `descriptor`.
+
+| What went wrong                                    | What `preman` prints                                                                                              | Exit |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---- |
+| The server cannot be reached, or does not reflect  | `server reflection failed: 12 UNIMPLEMENTED`, and `the server may not serve reflection; declare a .proto instead` | `2`  |
+| The server reflects, but not the request's service | `service "pkg.Service" is not served by host:port`, and the services it does serve                                | `1`  |
+
+A CLI run asks a server once per service, TLS setting and metadata, and reuses the answer for the
+other requests of the run. The desktop app keeps the answer while the workspace is open; the
+method picker's **Ask the server again** drops it. A failure is never kept. `preman lint` cannot
+check the method of a reflected request offline, and warns `grpc-schema-reflection` instead of
+`grpc-method-unknown`.
 
 ### Schema resolution
 
@@ -1392,11 +1478,11 @@ from Postman, which leaves an unknown token unchanged, so unresolved braces neve
 Scripts run in a QuickJS sandbox embedded in preman
 ([record 070](decisions/070-scripts-run-in-quickjs-on-bundled-library-builds.md)), in this order:
 
-| Request event type                                       | When it runs                             |
-| -------------------------------------------------------- | ---------------------------------------- |
-| `beforeInvoke`, `prerequest`, `pre-request`              | Before the request                       |
-| `onMessage`                                              | Once for the unary gRPC response message |
-| `afterResponse`, `test`, `postResponse`, `post-response` | After the response                       |
+| Request event type                                       | When it runs                   |
+| -------------------------------------------------------- | ------------------------------ |
+| `beforeInvoke`, `prerequest`, `pre-request`              | Before the request             |
+| `onMessage`                                              | Once per received gRPC message |
+| `afterResponse`, `test`, `postResponse`, `post-response` | After the response             |
 
 ### Collection and folder scripts
 
@@ -1561,7 +1647,10 @@ fields fail with `pm.request is read-only after the request has been sent`.
 
 Post-response scripts also receive `pm.response`. For gRPC it contains `code`, `status`, `message`,
 `responseTime`, `responseSize`, `metadata`, `headers`, `trailers`, and `messages`; `pm.message`
-contains the first received message. For HTTP it contains `code`, `status`, `message`,
+contains the first received message. For a stream, `afterResponse` runs once at the end and
+`pm.response.messages` holds every message the response kept, while each `onMessage` run sees the
+message it was run for as `pm.message` and as the one entry of `pm.response.messages`
+([Streaming methods](#streaming-methods)). For HTTP it contains `code`, `status`, `message`,
 `responseTime`, `responseSize`, `headers`, `text()`, and `json()`.
 
 ```js
@@ -1719,6 +1808,11 @@ arrives as soon as the headers do, with `streaming: true` and a `headersMs` timi
 `stream-end` closes the sequence with the `durationMs` the head could not carry plus the true frame
 `total`. The raw bytes still become one `response-body` afterwards, exactly as for a buffered
 response, so nothing downstream has to special-case a stream to read its body.
+
+A gRPC stream uses the same events. Each message is one frame whose event is `sent` or `received`,
+whose data is the message as compact JSON and whose id is empty; frames are numbered across both
+directions from 1. Its `response-body` is the JSON array of the received messages the response
+kept.
 
 `response-frames` is batched by the engine rather than emitted per event: a model streaming tokens
 dispatches faster than any window can paint. A batch waits at most 32ms for company and holds at

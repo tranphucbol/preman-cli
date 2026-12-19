@@ -72,7 +72,9 @@ Right-click a tab, or focus it and press the menu key, for its menu:
    sets `schema.location` relative to the request file; a proto the workspace does not declare yet
    opens **Protos** with the declaration staged. **Manage protos** on the card opens **Protos**
    scrolled to that proto's row, unfolded; for a proto not declared yet the button is **Declare in
-   Protos**.
+   Protos**. A server that serves gRPC server reflection needs no proto: **Use server reflection**
+   on the card makes the request ask the server, and the chip reads `Reflection`
+   ([Server reflection](protos.md#server-reflection)).
 4. **Pick the method.** The picker beside the method field (placeholder `package.Service.Method`)
    lists methods grouped by proto, the protos that did not load last under **Not loaded**. Choosing
    one writes `methodPath`, and `schema.location` when it comes from another proto. A **Not loaded**
@@ -82,15 +84,22 @@ Right-click a tab, or focus it and press the menu key, for its menu:
    [Opening a failure at its line](protos.md#opening-a-failure-at-its-line).
 5. **Write the message.** **Generate example** in the **Message** tab writes a message for the
    method from the schema Send would use for the tab as it stands, unsaved edits included: the
-   request's proto file, else the descriptor Postman embedded in it. A string field named after a
-   variable in scope is written as `{{name}}`. **Metadata** holds the call's headers.
+   request's proto file, else the descriptor Postman embedded in it, or the server's answer for a
+   reflected request. A string field named after a variable in scope is written as `{{name}}`. A
+   client or bidirectional stream's message is a JSON array, one element per message sent, in
+   order. **Metadata** holds the call's headers.
 6. **Send.** A request with no method stops at _Pick a method first._ with a **Pick a method**
    button. One stopped by its proto or method shows **Not sent** with a `proto` or `method` tag and
    the error in place of the response — the file, line and column for a proto that does not compile,
    with **Open <file> at L:C** to go there.
    One that ran from the embedded descriptor shows a warning strip above the response, _Ran from
    the embedded descriptor: … is not on disk_.
-7. **Save.** `Cmd+S` writes the request file; until then the chip, the picker and Generate read the
+7. **Watch a stream.** A streaming method's response is a stream viewer: each message, `↑ sent`
+   and `↓ received`, newest first. Send on a client or bidirectional stream keeps it open after the
+   request's messages: the **Message** tab's **Send message** sends what its editor holds, **End
+   streaming** ends your side, and the request bar's **Cancel** ends the call
+   ([Streaming methods](../reference.md#streaming-methods)).
+8. **Save.** `Cmd+S` writes the request file; until then the chip, the picker and Generate read the
    draft.
 
 **Manage protos**, the files icon after the picker, opens the **Protos** pane, which declares protos

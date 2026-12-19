@@ -165,13 +165,19 @@ preman run "payment/Echo" --proto echo/echo.proto --import-path src/main/proto
 `preman protos` itself exits `0` and names the `preman protos link` commands that would repair the
 missing links. `--check` and `protos link` print each failure with its `file:line:column`, and exit
 `1` when a proto does not compile; `protos link` writes the link first. `--proto` tries another
-`.proto` for one run and writes nothing; it cannot be combined with `--descriptor`. A run's target
-line ends in `schema proto-file` or, when it fell back to the embedded descriptor, `schema
-descriptor`. See [Protos](protos.md).
+`.proto` for one run and writes nothing; it cannot be combined with `--descriptor`. `--reflect` asks
+the server for the schema instead, for one run, and writes nothing either; it cannot be combined
+with `--proto` or `--descriptor`. A run's target line ends in `schema proto-file`, `schema
+descriptor` when it fell back to the embedded descriptor, or `schema reflection`. See
+[Protos](protos.md) and [Server reflection](../reference.md#server-reflection).
 
 ## What runs
 
-- Unary gRPC using the request's `.proto` file or embedded descriptor
+- gRPC, unary and streaming, using the request's `.proto` file, its embedded descriptor or the
+  server's reflection. A stream's received messages are printed as they arrive, a client or
+  bidirectional stream sends the request's messages in order and then ends its side,
+  `--timeout-request` covers the whole call, and Ctrl-C ends the stream with what it received so
+  far. See [Streaming methods](../reference.md#streaming-methods)
 - HTTP requests, including multipart form-data uploads, structured `urlencoded`, binary, and
   GraphQL bodies
 - Server-sent event streams, shown event by event as they arrive in the app and buffered by the CLI
@@ -193,7 +199,7 @@ descriptor`. See [Protos](protos.md).
 - Repeated collection runs with JSON or CSV iteration data
 - Postman environments, globals, collection variables, and the
   [dynamic variable set](../reference.md#variables)
-- Pre-request, post-response, and gRPC `onMessage` scripts
+- Pre-request, post-response, and gRPC `onMessage` scripts, which run once per received message
 - Collection- and folder-level scripts and authentication, inherited by descendant requests
 - `bearer`, `basic`, and `apikey` authentication for both HTTP and gRPC
 - `pm.test`, `pm.expect`, cookies, `pm.sendRequest`, mutable `pm.request`, and sandbox `require()`
@@ -202,7 +208,8 @@ descriptor`. See [Protos](protos.md).
 - Environment writeback and JSON output for CI
 - JUnit reports for GitLab, Jenkins, and other CI test-report consumers
 
-Streaming gRPC and request kinds other than gRPC, HTTP and Kafka are not supported. Unsupported items in a collection run are reported instead of being executed.
+Request kinds other than gRPC, HTTP and Kafka are not supported. Unsupported items in a collection
+run are reported instead of being executed.
 
 See [the reference](../reference.md) for selection rules, variable precedence, protocol behavior,
 scripts, assertions, exit codes, and schema resolution.
