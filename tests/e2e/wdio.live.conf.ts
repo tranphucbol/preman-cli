@@ -36,7 +36,7 @@ export function sharedProtoRoot(): string {
 const GIVEN_WORKSPACE = process.env[WORKSPACE_ENV];
 const GIVEN_SHARED_ROOT = process.env[SHARED_ROOT_ENV];
 
-export const config = configFor(["./live/**/*.e2e.ts"], async (specs) => {
+export const config = configFor(["./live/**/*.e2e.ts"], async (specs): Promise<Record<string, string>> => {
   const shared = { [SHARED_ROOT_ENV]: GIVEN_SHARED_ROOT ?? sharedProtoRoot() };
   if (wantsKafka(specs)) {
     const { workspace, brokers } = await kafkaWorkspace();
@@ -44,7 +44,7 @@ export const config = configFor(["./live/**/*.e2e.ts"], async (specs) => {
   }
   if (wantsGrpc(specs)) {
     const { workspace, authority, refusingAuthority } = await grpcWorkspace(wantsRefusal(specs));
-    const refusing = refusingAuthority ? { [REFUSING_AUTHORITY_ENV]: refusingAuthority } : {};
+    const refusing: Record<string, string> = refusingAuthority ? { [REFUSING_AUTHORITY_ENV]: refusingAuthority } : {};
     return { ...shared, [WORKSPACE_ENV]: workspace, [GRPC_AUTHORITY_ENV]: authority, ...refusing };
   }
   return { ...shared, [WORKSPACE_ENV]: GIVEN_WORKSPACE ?? workspaceCopy() };
