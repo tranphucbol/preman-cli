@@ -24,8 +24,10 @@ const NAME_MONO: &str = "min-w-0 flex-1 truncate font-mono text-xs text-ink";
 const NAME_NEW: &str = "min-w-0 flex-1 truncate text-xs text-ink-faint";
 const META_WARN: &str = "shrink-0 text-2xs text-warn";
 /// Capped like Environments, but the first to give up height: a long list scrolls here rather
-/// than squeezing Agents under its own header.
-const OPEN: &str = "flex max-h-[30%] min-h-0 shrink-[8] flex-col border-t border-line";
+/// than squeezing Agents under its own header. It keeps its header and two rows, or Agents would
+/// draw over it when the tree above is long.
+const OPEN: &str =
+    "flex max-h-[30%] min-h-[calc(var(--spacing-tab)+var(--spacing-row)*2)] shrink-[8] flex-col border-t border-line";
 
 #[derive(Clone, PartialEq)]
 struct ConnectionMenu {
