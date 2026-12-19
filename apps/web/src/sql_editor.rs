@@ -333,7 +333,7 @@ fn SqlTargetChip(node_id: String, connection: String) -> Element {
             "data-brand": shown.unwrap_or(UNKNOWN_GLYPH),
             "aria-describedby": "sql-target-card",
             {brand_glyph(shown, ICON_SIZE, "")}
-            span { class: "text-xs font-medium {brand_class(shown)}", "{name}" }
+            span { id: "sql-target-name", class: "text-xs font-medium {brand_class(shown)}", "{name}" }
             div {
                 id: "sql-target-card",
                 role: "tooltip",
