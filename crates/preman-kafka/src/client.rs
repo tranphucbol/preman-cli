@@ -27,6 +27,10 @@ const MAX_BACKOFF: Duration = Duration::from_secs(1);
 const BACKOFF_BASE: f64 = 2.0;
 /// rskafka names a refused login with this protocol error; preman says it in words.
 const SASL_REFUSED: &str = "SaslAuthenticationFailed";
+/// rskafka 0.6 logs each failed attempt at a broker with this message and the cause in `e`.
+const CONNECT_FAILED: &str = "Failed to connect to broker";
+const CAUSE_FIELD: &str = "e";
+const MESSAGE_FIELD: &str = "message";
 const TLS_MARKERS: [&str; 3] = [
     "received fatal alert",
     "invalid peer certificate",
@@ -110,7 +114,7 @@ pub async fn connect(options: ConnectOptions<'_>) -> Result<Client, PremanError>
             SaslMechanism::ScramSha512 => SaslConfig::ScramSha512(credentials),
         });
     }
-    let listener = LoginListener::default();
+    let listener = ConnectListener::default();
     let heard = Arc::clone(&listener.0);
     let build = builder.build().with_subscriber(Dispatch::new(listener));
     let attempt = async {
@@ -121,17 +125,23 @@ pub async fn connect(options: ConnectOptions<'_>) -> Result<Client, PremanError>
     };
     match tokio::time::timeout(options.timeout, attempt).await {
         Ok(result) => result,
-        Err(_) => Err(timed_out(&shown, options.timeout)),
+        Err(_) => Err(gave_up(&shown, options.timeout, heard.failure())),
+    }
+}
+
+/// rskafka's deadline counts only its backoff sleeps, so on a slow machine the timeout can end a
+/// connect that failed on every attempt before rskafka says so. A failure heard is still the
+/// reason; "did not answer" is kept for a broker that never said anything.
+fn gave_up(brokers: &str, timeout: Duration, failure: Option<String>) -> PremanError {
+    match failure {
+        Some(cause) => connect_error(brokers, &cause),
+        None => timed_out(brokers, timeout),
     }
 }
 
 /// A refused login, said with the broker's own reason when it gave one.
-fn login_refused(brokers: &str, heard: &LoginHeard) -> PremanError {
-    let said = heard
-        .said
-        .lock()
-        .map(|said| said.clone())
-        .unwrap_or_default();
+fn login_refused(brokers: &str, heard: &ConnectHeard) -> PremanError {
+    let said = heard.said();
     PremanError::new(format!(
         "the Kafka broker at {brokers} refused the SASL login"
     ))
@@ -143,22 +153,37 @@ fn login_refused(brokers: &str, heard: &LoginHeard) -> PremanError {
 /// refused login too, and drops the broker's reason after logging it; a wrong password is not
 /// going to become right, so the connect stops at the first refusal and keeps that reason.
 #[derive(Default)]
-struct LoginHeard {
-    said: Mutex<LoginSaid>,
+struct ConnectHeard {
+    said: Mutex<ConnectSaid>,
     refused: Notify,
 }
 
+impl ConnectHeard {
+    fn said(&self) -> ConnectSaid {
+        self.said
+            .lock()
+            .map(|said| said.clone())
+            .unwrap_or_default()
+    }
+
+    fn failure(&self) -> Option<String> {
+        self.said().failure
+    }
+}
+
 #[derive(Default, Clone)]
-struct LoginSaid {
+struct ConnectSaid {
     reason: Option<String>,
     refusal: Option<String>,
+    /// The cause of the last failed attempt at a broker.
+    failure: Option<String>,
 }
 
 /// A subscriber scoped to one connect's future, listening to rskafka's events only.
 #[derive(Default, Clone)]
-struct LoginListener(Arc<LoginHeard>);
+struct ConnectListener(Arc<ConnectHeard>);
 
-impl Subscriber for LoginListener {
+impl Subscriber for ConnectListener {
     fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
         if self.enabled(metadata) {
             Interest::sometimes()
@@ -189,7 +214,12 @@ impl Subscriber for LoginListener {
         let Ok(mut said) = self.0.said.lock() else {
             return;
         };
-        for text in fields.0 {
+        if fields.field(MESSAGE_FIELD) == Some(CONNECT_FAILED)
+            && let Some(cause) = fields.field(CAUSE_FIELD)
+        {
+            said.failure = Some(cause.to_owned());
+        }
+        for (_, text) in fields.0 {
             if let Some(reason) = text.strip_prefix(SASL_REASON_PREFIX) {
                 said.reason = Some(reason.to_owned());
             } else if text.contains(SASL_REFUSED) {
@@ -205,15 +235,24 @@ impl Subscriber for LoginListener {
 }
 
 #[derive(Default)]
-struct EventText(Vec<String>);
+struct EventText(Vec<(&'static str, String)>);
+
+impl EventText {
+    fn field(&self, name: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(field, _)| *field == name)
+            .map(|(_, text)| text.as_str())
+    }
+}
 
 impl Visit for EventText {
-    fn record_str(&mut self, _: &Field, value: &str) {
-        self.0.push(value.to_owned());
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.0.push((field.name(), value.to_owned()));
     }
 
-    fn record_debug(&mut self, _: &Field, value: &dyn std::fmt::Debug) {
-        self.0.push(format!("{value:?}"));
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.0.push((field.name(), format!("{value:?}")));
     }
 }
 
@@ -239,4 +278,88 @@ pub fn timed_out(brokers: &str, timeout: Duration) -> PremanError {
         timeout.as_millis()
     ))
     .with_exit_code(Exit::Transport)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BROKER: &str = "127.0.0.1:9";
+    const TIMEOUT: Duration = Duration::from_millis(3000);
+    const REFUSED: &str = "IO error: Connection refused (os error 61)";
+
+    #[test]
+    fn given_a_refused_attempt_when_the_timeout_ends_the_connect_then_it_could_not_connect() {
+        let error = gave_up(BROKER, TIMEOUT, Some(REFUSED.to_owned()));
+
+        assert_eq!(
+            error.message,
+            format!("could not connect to Kafka at {BROKER}")
+        );
+        assert_eq!(error.details, vec![REFUSED.to_owned()]);
+        assert_eq!(error.exit_code, Exit::Transport);
+    }
+
+    #[test]
+    fn given_no_failure_heard_when_the_timeout_ends_the_connect_then_it_did_not_answer() {
+        let error = gave_up(BROKER, TIMEOUT, None);
+
+        assert_eq!(
+            error.message,
+            format!("Kafka at {BROKER} did not answer within 3000 ms")
+        );
+    }
+
+    #[test]
+    fn given_rskafka_logs_a_failed_attempt_when_heard_then_its_cause_is_kept() {
+        let listener = ConnectListener::default();
+        let heard = Arc::clone(&listener.0);
+
+        tracing::dispatcher::with_default(&Dispatch::new(listener), || {
+            tracing::warn!(target: "rskafka::connection", e = %REFUSED, "Failed to connect to broker");
+        });
+
+        assert_eq!(heard.failure().as_deref(), Some(REFUSED));
+    }
+
+    #[test]
+    fn given_nothing_listening_when_rskafka_connects_then_the_refused_attempt_is_heard() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a free port");
+        let listener = ConnectListener::default();
+        let heard = Arc::clone(&listener.0);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+
+        let built = runtime.block_on(
+            ClientBuilder::new(vec![closed.to_string()])
+                .backoff_config(BackoffConfig {
+                    deadline: Some(INITIAL_BACKOFF),
+                    ..BackoffConfig::default()
+                })
+                .build()
+                .with_subscriber(Dispatch::new(listener)),
+        );
+
+        assert!(built.is_err());
+        assert!(
+            heard.failure().is_some(),
+            "rskafka logged no failed attempt"
+        );
+    }
+
+    #[test]
+    fn given_another_rskafka_event_when_heard_then_no_failure_is_kept() {
+        let listener = ConnectListener::default();
+        let heard = Arc::clone(&listener.0);
+
+        tracing::dispatcher::with_default(&Dispatch::new(listener), || {
+            tracing::info!(target: "rskafka::connection", e = %REFUSED, "request encountered non-fatal error - backing off");
+        });
+
+        assert_eq!(heard.failure(), None);
+    }
 }
