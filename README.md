@@ -251,3 +251,6 @@ conventions.
 ## License
 
 [MIT](LICENSE)
+
+The database logos are from [Simple Icons](https://simpleicons.org) (CC0); MySQL, MariaDB, TiDB,
+PostgreSQL and SQLite are trademarks of their owners, and preman is not affiliated with them.

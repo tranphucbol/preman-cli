@@ -109,10 +109,11 @@ notices and the pane, and [ADR 084](../decisions/084-a-requests-proto-is-its-sch
 
 ## A SQL request
 
-A SQL request shows **SQL** where an HTTP request shows its method. Its bar holds the database the
-connection points at, the connection's name with the workspace's connections a click away, and
-**Run**. **Query** holds the statement, **Settings** the row limit, the timeout and **Allow
-writes**. **Rows** shows the result as a grid; a write that is allowed waits for **Commit** or
+A SQL request shows **SQL** where an HTTP request shows its method, or the database's logo when
+**Settings → Appearance → SQL requests show** says so. Its bar holds the database the connection
+points at in the active environment, with its logo, the connection's name with the workspace's
+connections a click away, and **Run**. **Query** holds the statement and **Format**, **Settings**
+the row limit, the timeout and **Allow writes**. **Rows** shows the result as a grid; a write that is allowed waits for **Commit** or
 **Roll back**, and rolls back by itself after 60 seconds. See [Querying a database](sql.md).
 
 ## A Kafka request
@@ -242,7 +243,8 @@ the environment, with the value before and after, and whether it was saved. See 
 **Settings…** (`⌘,`) is in the app menu on macOS and the File menu elsewhere. It opens on
 **Appearance** each time, and the arrow keys move between views in its side list:
 
-- **Preferences**: **Appearance** (themes, density, fonts, and where alerts appear), **Protos**
+- **Preferences**: **Appearance** (themes, density, fonts, where alerts appear, and whether SQL
+  requests show **SQL** or the database's logo), **Protos**
   (where a declared proto path is found on this machine), **MCP** (the server agents call; see
   [Agents over MCP](mcp.md)) and **History** (see [History](history.md)).
 - **This workspace**: **Flows**, the workspace's flow defaults, saved in `.postman/preman.yaml`
@@ -286,6 +288,7 @@ Appearance** and change **Alerts** ([record 097](../decisions/097-window-notices
 | `⌘0`, `⌘=`, `⌘-`        | Actual size, zoom in, zoom out                          |
 | `⌘F`                    | In an editor: find                                      |
 | `⌥⌘F`                   | In an editable editor: find and replace                 |
+| `⇧⌥F`                   | In a SQL query: format it, or the selection             |
 | `⌘G` or `F3`            | In an editor: next match; add `⇧` for the previous one  |
 | `Delete` or `Backspace` | On the flow canvas: delete the selected blocks or wire  |
 | `Escape`                | On the flow canvas: cancel a pick or a run, or deselect |

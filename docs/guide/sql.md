@@ -112,6 +112,28 @@ With it on, the statement runs in a transaction, and what happens next depends o
 connection name with the workspace's connections a click away, and **Run**. The tabs are **Query**
 (the SQL, with variable autocomplete), **Scripts**, **Settings** and **YAML**.
 
+### Which database
+
+The bar names the product the request reaches, with its logo: MySQL, MariaDB, TiDB, Postgres or
+SQLite. It is read in the active environment, so a connection named `{{db}}` shows the database
+`db` points at there, and changes when you switch environments. The url's scheme names the product
+until a run; after one, the server's own answer wins for that connection and environment until the
+window reloads, so a TiDB reached through `mysql://` shows TiDB once it has run. Hover or focus the
+chip to see each variable it went through and the url with its password hidden. A variable the
+environment does not set shows **Not set**, and the card says which, for example
+`{{db}} is not set in Staging`. The connection picker names each connection's product the same way.
+
+The sidebar row and the tab keep **SQL**. To see the database's logo there instead, open **Settings
+→ Appearance** and set **SQL requests show** to **Database logo**.
+
+### Format
+
+**Format** in the toolbar over the query (`⇧⌥F` in the editor) lays the statement out: keywords in
+capitals, one clause per line, two-space indents. It formats the selection when there is one, and
+`⌘Z` undoes it in one step. It never changes what runs: every `{{variable}}` and every comment
+comes back as written, and when the formatter cannot read the text, or its layout would change a
+single token, it leaves the query as it is and says why.
+
 The response's **Rows** tab is a grid: figures right-aligned, `NULL` set apart from an empty
 string, a click on a cell shows its whole value, and the copy button copies the rows as
 tab-separated text for a spreadsheet. A server error names its code and, when the server says,
