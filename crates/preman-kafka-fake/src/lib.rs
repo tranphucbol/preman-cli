@@ -157,6 +157,14 @@ impl FakeBroker {
             .unwrap_or_default()
     }
 
+    /// How many Fetch requests reached the broker, including those `delay_fetches` still holds.
+    pub fn fetches_asked(&self) -> usize {
+        self.state
+            .lock()
+            .map(|state| state.fetches_asked())
+            .unwrap_or_default()
+    }
+
     /// Every record written to `topic`, in the order they arrived.
     pub fn records(&self, topic: &str) -> Vec<StoredRecord> {
         self.state
