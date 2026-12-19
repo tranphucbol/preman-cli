@@ -7,6 +7,7 @@
 
 pub mod bind;
 pub mod dialect;
+pub mod format;
 mod hold;
 mod mysql;
 mod postgres;
@@ -25,7 +26,7 @@ use preman_tls::certs::TlsCertOptions;
 use serde_json::{Map, Value, json};
 
 pub use bind::{Bound, Param, TokenKind, TokenUse};
-pub use dialect::{Dialect, MASKED_PASSWORD, mask_password};
+pub use dialect::{Brand, Dialect, MASKED_PASSWORD, mask_password};
 pub use hold::{HOLD_SECONDS, finish_hold, hold_is_open};
 pub use value::MAX_RESULT_BYTES;
 

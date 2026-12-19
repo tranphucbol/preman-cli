@@ -146,6 +146,7 @@ code, each naming the ADRs it came from.
 | [130](130-the-page-budget-takes-grpc-streams.md)                           | The page budget takes gRPC streams                                                         |
 | [131](131-sql-requests-are-premans-own-kind.md)                            | SQL requests are preman's own kind, with variables placed by position and held writes      |
 | [132](132-the-box-records-evidence-video-off-the-display.md)               | The box records evidence video off the display                                             |
+| [133](133-sql-requests-show-the-database-they-reach.md)                    | SQL requests show the database they reach, and Format refuses rather than change a query   |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -799,5 +800,9 @@ SQLite run on three drivers.
 132 moves the pull request's evidence video into the box: `cargo xtask evidence` grabs the app's
 window off its X display with ffmpeg at 30 fps, where the README recorder's WebDriver snapshots came
 at one or two a second and turned a flow into slides. The README GIFs stay on the macOS host.
+
+133 shows the database a SQL request reaches: the engine reads the connection in the active
+environment and answers the product, whose Simple Icons logo the bar draws in a theme token fitted
+to 3:1. Format lays a query out and refuses, text untouched, whenever it would change a token.
 
 `TEMPLATE.md` is the shape of a new one.

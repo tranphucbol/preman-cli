@@ -1,0 +1,7 @@
+# staging leaves db unset, so the bar has no database to name and says which variable is missing.
+name: staging
+values:
+  - key: merchantId
+    value: "1207"
+  - key: table
+    value: orders

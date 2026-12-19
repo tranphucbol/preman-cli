@@ -13,6 +13,7 @@ pub mod islands;
 pub mod oklab;
 #[cfg(feature = "serde")]
 pub mod preferences;
+pub mod sql_mark;
 pub mod theme;
 pub mod themes;
 

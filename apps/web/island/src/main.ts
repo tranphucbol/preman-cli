@@ -29,6 +29,7 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import type { RemoteFind } from "./model/find.js";
+import { FORMAT_KEY, formatAsk, formatChange, type FormatAsk } from "./model/format.js";
 import { tokenOpenAt } from "./model/variableCompletion.js";
 import { TooltipProvider } from "./ui/Controls.js";
 import { EDITOR_KEYMAP } from "./ui/editorKeymap.js";
@@ -110,6 +111,8 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
   let findHost: FindHost | null = null;
   let searchSerial = 0;
   let checkSerial = 0;
+  let formatSerial = 0;
+  const formats = new Map<number, FormatAsk>();
   let ownFlush: (() => void) | null = null;
   function release(): void {
     // Only this editor's own registration: a newer editor's must survive this one going.
@@ -142,6 +145,16 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
       return;
     }
     emit({ type: "checkRequest", serial, doc: view.state.doc.toString() });
+  }
+
+  /** Sends the selection, or the whole query, to be laid out; the answer lands as one change. */
+  function requestFormat(view: EditorView): boolean {
+    if (!init.format || readOnly) return false;
+    formatSerial += 1;
+    const ask = formatAsk(view.state);
+    formats.set(formatSerial, ask);
+    emit({ type: "formatRequest", serial: formatSerial, text: ask.doc.sliceString(ask.from, ask.to) });
+    return true;
   }
 
   const remote: RemoteFind | null = init.remoteFind
@@ -193,6 +206,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
         search({ top: true, literal: true, createPanel: findPanel(onFindHost) }),
         findPanelField,
         keymap.of([
+          ...(init.format ? [{ key: FORMAT_KEY, run: requestFormat, preventDefault: true }] : []),
           ...closeBracketsKeymap,
           ...EDITOR_KEYMAP,
           ...findKeymap(!init.readOnly),
@@ -347,6 +361,17 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
       case "openFind":
         openFind(view);
         return;
+      case "format":
+        requestFormat(view);
+        return;
+      case "formatResult": {
+        const ask = formats.get(command.serial);
+        formats.delete(command.serial);
+        if (ask === undefined || command.text === null) return;
+        const change = formatChange(view.state, ask, command.text);
+        if (change !== null) view.dispatch(change);
+        return;
+      }
       case "measure":
         view.requestMeasure();
         return;
@@ -370,6 +395,7 @@ export function create(parent: HTMLElement, init: EditorInit, emit: (event: Edit
       release();
       for (const resolve of searches.values()) resolve(null);
       searches.clear();
+      formats.clear();
       findRoot?.unmount();
       view.destroy();
     },

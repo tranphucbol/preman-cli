@@ -9,3 +9,6 @@ tidb:
   url: "{{tidbUrl}}"
 postgres:
   url: "{{postgresUrl}}"
+# perf_db names its server in the file itself; nothing runs on it, the picker reads its scheme.
+perf_db:
+  url: mysql://app:secret@perf.db.internal:3306/perf

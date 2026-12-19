@@ -359,6 +359,14 @@ and three copies of the map is how one of them ends up a shade off.
 generator; `generate.rs` picks it after the six without moving them — the palette's orange when it
 stands apart, else the nearest colour that does — and the audit holds all seven pairwise distinct.
 
+The five `--color-brand-*` tokens are the databases a SQL request reaches: MySQL, MariaDB, TiDB,
+Postgres and SQLite, in `BRAND_TOKENS` (record 133). A logo is drawn in its product's colour, so
+the source is the Simple Icons hex and not the palette; `generate.rs` moves it toward the theme's
+ink in twentieths until it holds 3:1 — WCAG's floor for a meaningful glyph — on canvas, panel,
+control, hover and selected, and the audit holds every theme to it. They are never verbs and are
+not held apart from them: read one only through `brand.rs` in the page, which pairs the logo with
+its class, and never write `text-brand-mysql` at a call site.
+
 The 36 `--syntax-*` tokens belong to the editor, and 35 of them are a Lezer tag: the island's
 `ui/highlight.ts` is the whole map, and it must stay exhaustive. The thirty-sixth,
 `--syntax-template`, has no tag because `{{token}}` is not a language construct — the island's

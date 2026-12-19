@@ -9,12 +9,14 @@ use appearance::density::Density;
 use appearance::fonts::{MONO_SUGGESTIONS, SANS_SUGGESTIONS, sanitise_family};
 use appearance::islands::WindowStyle;
 use appearance::preferences::{MAX_EDITOR_FONT_PX, MIN_EDITOR_FONT_PX, Preferences, clamp_editor_font_size};
+use appearance::sql_mark::SqlMark;
 use appearance::themes::themes;
 use dioxus::prelude::*;
 use protocol::flow::{FlowDefaults, ScriptsWrite};
 use protocol::update::UpdateStatus;
 use protocol::{DialogAsk, EngineCall};
 
+use crate::brand::brand_glyph;
 use crate::bridge;
 use crate::controls::{
     Banner, BannerPresence, BannerTone, Button, Choice as SelectChoice, IconButton, Labelled, Select, Switch,
@@ -22,6 +24,7 @@ use crate::controls::{
 };
 use crate::diagnostics_pane::{DiagnosticsSection, ResourcesSection};
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::method::{SQL_CLASS, SQL_LABEL};
 use crate::model::response::Tone;
 use crate::model::settings::{GROUPS, SettingsView, dark_then_light, flows_summary, variant_note};
 use crate::session::{Failure, SessionStore};
@@ -488,6 +491,9 @@ const PROTOS_REOPEN: &str = "Press Enter to apply. Changing it re-opens the work
 const DENSITY_GROUP: &str = "preman-density";
 const WINDOW_STYLE_GROUP: &str = "preman-window-style";
 const ALERT_POSITION_GROUP: &str = "preman-alert-position";
+const SQL_MARK_GROUP: &str = "preman-sql-mark";
+/// The logo the sketch of the logo choice draws; any brand would do.
+const SKETCH_BRAND: &str = "postgres";
 /// The window style sketch, with the alert drawn over it where the card puts it: a filled mark,
 /// as the alert reads at a glance, not an outline that reads as a field.
 const CORNER_SKETCH: &str = "relative flex flex-col";
@@ -669,6 +675,53 @@ fn AppearanceSection() -> Element {
                 }
             }
         }
+        SettingRow { title: "SQL requests show", hint: "In the sidebar and on tabs, in the session's environment.", on_top: true,
+            div { role: "radiogroup", aria_label: "SQL requests show", class: "grid grid-cols-2 gap-2",
+                for mark in SqlMark::ALL {
+                    Choice {
+                        key: "{mark.as_str()}",
+                        id: format!("sql-mark-{}", mark.as_str()),
+                        group: SQL_MARK_GROUP,
+                        value: mark.as_str().to_owned(),
+                        checked: mark == preferences.sql_mark,
+                        on_pick: move |()| change(&|next| next.sql_mark = mark),
+                        {sql_mark_sketch(mark)}
+                        span { class: "flex items-baseline gap-1.5",
+                            span { class: "text-xs text-ink", "{sql_mark_label(mark)}" }
+                            span { class: "text-2xs text-ink-faint", "{sql_mark_detail(mark)}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One sidebar row with the mark it would carry: the verb column the label shares with `GET`, or
+/// the logo of the database it reaches.
+fn sql_mark_sketch(mark: SqlMark) -> Element {
+    rsx! {
+        span { aria_hidden: "true", class: "flex h-8 items-center gap-1.5 rounded-sm bg-canvas px-2",
+            match mark {
+                SqlMark::Label => rsx! { span { class: "font-mono text-2xs {SQL_CLASS}", "{SQL_LABEL}" } },
+                SqlMark::Logo => brand_glyph(Some(SKETCH_BRAND), ICON_SIZE, ""),
+            }
+            span { class: "h-1 w-12 rounded-full bg-line-strong" }
+        }
+    }
+}
+
+fn sql_mark_label(mark: SqlMark) -> &'static str {
+    match mark {
+        SqlMark::Label => "SQL label",
+        SqlMark::Logo => "Database logo",
+    }
+}
+
+fn sql_mark_detail(mark: SqlMark) -> &'static str {
+    match mark {
+        SqlMark::Label => "Reads like a verb",
+        SqlMark::Logo => "Names the database",
     }
 }
 

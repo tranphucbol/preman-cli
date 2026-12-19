@@ -1,12 +1,18 @@
 import { join } from "node:path";
 
 import { $, $$, browser, expect } from "@wdio/globals";
-import { closeAll, closeSettings, open, pick, waitForTree } from "../support.js";
+import { MOD, closeAll, closeSettings, open, pick, row, waitForTree } from "../support.js";
 
 // The SQL fixture workspace on its committed SQLite file (tests/e2e/sql.ts): one collection, four
 // requests.
 const FIXTURE_ROW_COUNT = 5;
 const ENVIRONMENT = "local";
+// staging leaves db unset, so no connection is named.
+const UNSET_ENVIRONMENT = "staging";
+const QUERY = "#sql-query .cm-content";
+const ONE_LINE = "UPDATE orders SET status = 'cancelled' WHERE status = 'pending'";
+// UPDATE, the table, SET, its assignment, WHERE, its condition.
+const FORMATTED_LINES = 6;
 const ORDERS_ID = "postman/collections/shop/Orders By Merchant.request.yaml";
 const SCREENSHOT_DIR = process.env.PREMAN_SCREENSHOT_DIR;
 const LIGHT_THEME = "jetbrains-light";
@@ -53,9 +59,25 @@ describe("a SQL request against the shop's SQLite file", () => {
     await expect($("#request-tab-params")).not.toBeExisting();
   });
 
+  it("givenOrdersByMerchant_whenTheEnvironmentLosesDb_thenTheBarSaysWhichVariableIsNotSet", async () => {
+    await expect($("#sql-target")).toHaveAttribute("data-brand", "sqlite");
+    await expect($("#sql-target-name")).toHaveText("SQLite");
+    await $("#sql-target").moveTo();
+    await expect($("#sql-target-card [data-hop='db']")).toHaveText(expect.stringContaining("shop"));
+    await shoot("sql-target-preman-dark");
+    await pick("#environment-select", UNSET_ENVIRONMENT);
+    await expect($("#sql-target")).toHaveAttribute("data-brand", "database");
+    await expect($("#sql-target-name")).toHaveText("Not set");
+    await $("#sql-target").moveTo();
+    await expect($("#sql-target-card [data-missing='db']")).toHaveText(`{{db}} is not set in ${UNSET_ENVIRONMENT}`);
+    await pick("#environment-select", ENVIRONMENT);
+    await expect($("#sql-target")).toHaveAttribute("data-brand", "sqlite");
+  });
+
   it("givenTheConnectionPicker_whenOpened_thenItListsTheWorkspacesConnections", async () => {
     await $("#sql-connections").click();
-    await expect($("#sql-connection-list [data-connection='shop']")).toHaveText(expect.stringContaining("SQLITE"));
+    await expect($("#sql-connection-list [data-connection='shop']")).toHaveText(expect.stringContaining("SQLite"));
+    await expect($("#sql-connection-list [data-connection='perf_db']")).toHaveText(expect.stringContaining("MySQL"));
     await expect($("#sql-connection-list [data-connection='mysql']")).toBeDisplayed();
     await browser.keys("Escape");
     await expect($("#sql-connection-list")).not.toBeExisting();
@@ -83,6 +105,18 @@ describe("a SQL request against the shop's SQLite file", () => {
     await shoot("sql-refused-preman-dark");
   });
 
+  it("givenCancelPendingOnOneLine_whenFormatted_thenItIsLaidOutAndUndoPutsItBack", async () => {
+    await open("Cancel Pending");
+    await expect($(QUERY)).toHaveText(ONE_LINE);
+    await $("#sql-format").click();
+    await expect($(QUERY)).toHaveText(expect.stringContaining("SET"));
+    await expect($$(`${QUERY} .cm-line`)).toBeElementsArrayOfSize(FORMATTED_LINES);
+    await shoot("sql-formatted-preman-dark");
+    await $(QUERY).click();
+    await browser.keys([MOD, "z"]);
+    await expect($(QUERY)).toHaveText(ONE_LINE);
+  });
+
   it("givenMarkShipped_whenRunAndCommitted_thenTheRowsStayChanged", async () => {
     await open("Mark Shipped");
     await run();
@@ -102,5 +136,18 @@ describe("a SQL request against the shop's SQLite file", () => {
     await expect($("#response-failure")).toHaveText(expect.stringContaining("merchant"));
     await expect($("#response-failure")).toHaveText(expect.stringContaining("The statement was refused"));
     await shoot("sql-error-preman-dark");
+  });
+
+  it("givenTheLogoPreference_whenChosen_thenTheSidebarDrawsTheDatabasesLogo", async () => {
+    await expect(row("Orders By Merchant").$("[data-sql-mark='label']")).toBeDisplayed();
+    await $("#open-settings").click();
+    await $("#sql-mark-logo").click();
+    await closeSettings();
+    await expect(row("Orders By Merchant").$("[data-sql-mark='logo'] [data-glyph='sqlite']")).toBeDisplayed();
+    await shoot("sql-logo-preman-dark");
+    await $("#open-settings").click();
+    await $("#sql-mark-label").click();
+    await closeSettings();
+    await expect(row("Orders By Merchant").$("[data-sql-mark='label']")).toBeDisplayed();
   });
 });

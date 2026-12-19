@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::audit::{audit_flow, audit_theme};
 use crate::generate::{Overrides, convert};
-use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Text, Theme, VERB_TOKENS, Variant};
+use crate::theme::{BRAND_TOKENS, COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Text, Theme, VERB_TOKENS, Variant};
 
 const OVERRIDE_FILE: &str = "overrides.json";
 const JSON_EXTENSION: &str = "json";
@@ -105,6 +105,7 @@ pub fn render(themes: &[Theme]) -> String {
         };
         list(&mut out, "colors", &COLOR_TOKENS, &theme.colors);
         list(&mut out, "verbs", &VERB_TOKENS, &theme.verbs);
+        list(&mut out, "brands", &BRAND_TOKENS, &theme.brands);
         list(&mut out, "syntax", &SYNTAX_TOKENS, &theme.syntax);
         let _ = writeln!(out, "        shadow_float: B({:?}),", theme.shadow_float);
         list(&mut out, "flow", &FLOW_TOKENS, &theme.flow);

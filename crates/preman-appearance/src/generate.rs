@@ -10,7 +10,7 @@ use crate::color::{
     BLACK, FLARE, Rgb, WHITE, contrast, flatten, js_round, luminance, mix, parse_color, rgb, target, to_hex,
 };
 use crate::oklab::{Lch, from_oklch, oklch, perceptual_distance};
-use crate::theme::{COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, VERB_TOKENS, Variant};
+use crate::theme::{BRAND_TOKENS, COLOR_TOKENS, FLOW_TOKENS, SYNTAX_TOKENS, Theme, VERB_TOKENS, Variant};
 
 const MARGIN: f64 = 1.02;
 const LADDER_STEP: f64 = 1.06;
@@ -244,6 +244,15 @@ struct VerbHue {
     seed_dark: Rgb,
     seed_light: Rgb,
 }
+
+/// Each database's colour as Simple Icons 16.36 gives it, in `BRAND_TOKENS` order.
+const BRAND_SOURCES: [&str; BRAND_TOKENS.len()] = ["#4479a1", "#003545", "#dc150b", "#4169e1", "#003b57"];
+const BRAND_MIN_CONTRAST: f64 = target::BRAND;
+/// A brand colour moves toward the theme's ink in twentieths until it holds: a dark navy logo on
+/// a dark theme lightens just enough, and a theme where nothing between holds draws it in ink.
+const BRAND_STEPS: u32 = 20;
+/// The surfaces a logo sits on: the bar, the sidebar, a control, a hovered and a selected row.
+const BRAND_SURFACES: [&str; 5] = ["canvas", "panel", "control", "hover", "selected"];
 
 const TEMPLATE_SOURCES: [&str; 6] = [
     "syntax.tokens.macro",
@@ -523,6 +532,23 @@ fn method_column(colors: &Value, sep: &Separator) -> Result<Vec<Rgb>, String> {
 fn in_band(colour: Rgb, band: (f64, f64)) -> bool {
     let polar = oklch(colour);
     polar.c >= VERB_MIN_CHROMA && (band.0..=band.1).contains(&polar.h)
+}
+
+/// Every database's colour fitted to a theme (record 133): the Simple Icons colour mixed toward
+/// the theme's ink in `BRAND_STEPS` steps, the first that holds `BRAND_MIN_CONTRAST` on every one
+/// of `BRAND_SURFACES`, else the ink. `surface` reads a token of the finished theme, so an
+/// override of a surface is measured as written. Each candidate is measured as the hex it will be
+/// written as.
+pub fn brand_colours(surface: impl Fn(&str) -> Rgb) -> [String; BRAND_TOKENS.len()] {
+    let ink = surface("ink");
+    let surfaces: Vec<Rgb> = BRAND_SURFACES.iter().map(|name| surface(name)).collect();
+    BRAND_SOURCES.map(|source| {
+        let brand = rgb(source);
+        (0..=BRAND_STEPS)
+            .map(|step| rgb(&to_hex(mix(brand, ink, f64::from(step) / f64::from(BRAND_STEPS)))))
+            .find(|candidate| surfaces.iter().all(|s| contrast(*candidate, *s) >= BRAND_MIN_CONTRAST))
+            .map_or_else(|| to_hex(ink), to_hex)
+    })
 }
 
 /// A verb colour chosen after the six and never moving them: the palette's colour in the verb's
@@ -884,6 +910,12 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         &mut verb_hex,
         overrides.get(id).and_then(|o| o.get("colors")),
     );
+    let mut brand_hex: [Cow<'static, str>; BRAND_TOKENS.len()] = brand_colours(token).map(text);
+    apply_overrides(
+        &BRAND_TOKENS,
+        &mut brand_hex,
+        overrides.get(id).and_then(|o| o.get("colors")),
+    );
     let flow = flow_surfaces(
         token("canvas"),
         token("panel"),
@@ -950,6 +982,7 @@ pub fn convert(palette: &Value, overrides: &Overrides) -> Result<Theme, String> 
         licence: Cow::Borrowed(licence),
         colors: color_hex,
         verbs: verb_hex,
+        brands: brand_hex,
         syntax: syntax_hex,
         shadow_float: text(shadow_for(canvas, lighter)),
         flow: flow.colors.map(text),
@@ -1007,6 +1040,37 @@ mod tests {
                 taken.push(verb);
             }
         }
+    }
+
+    #[test]
+    fn given_preman_dark_when_its_brands_are_derived_then_they_are_the_hand_written_ones() {
+        let theme = crate::themes::preman_dark();
+        let derived = brand_colours(|name| rgb(theme.color(name).unwrap_or_default()));
+        let written: Vec<&str> = theme.brands.iter().map(|c| c.as_ref()).collect();
+        assert_eq!(derived.to_vec(), written);
+    }
+
+    #[test]
+    fn given_every_bundled_theme_when_brands_are_measured_then_each_holds_three_to_one() {
+        for theme in crate::themes::themes() {
+            let token = |name: &str| rgb(theme.color(name).unwrap_or_default());
+            for brand in BRAND_TOKENS {
+                for surface in BRAND_SURFACES {
+                    let measured = contrast(token(brand), token(surface));
+                    assert!(
+                        measured >= BRAND_MIN_CONTRAST,
+                        "{}: {brand} {measured:.2} on {surface}",
+                        theme.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn given_a_brand_that_already_reads_when_fitted_then_it_keeps_its_own_colour() {
+        let light = |name: &str| if name == "ink" { BLACK } else { WHITE };
+        assert_eq!(brand_colours(light)[0], "#4479a1");
     }
 
     #[test]

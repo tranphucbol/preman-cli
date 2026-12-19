@@ -38,6 +38,8 @@ export interface EditorInit {
   readonly remoteFind: boolean;
   /** Ask the engine what is wrong with the text (`checkRequest`), read as this kind; null asks nothing. */
   readonly check: TextKind | null;
+  /** Ask the engine to lay the text out (`formatRequest`) on `FORMAT_KEY` or a `format` command. */
+  readonly format: boolean;
 }
 
 export interface UnresolvedMessage {
@@ -72,6 +74,8 @@ export type EditorCommand =
   | { readonly type: "focus" }
   | { readonly type: "reveal"; readonly from: number; readonly to: number }
   | { readonly type: "openFind" }
+  /** The toolbar's Format: the same ask as the key. */
+  | { readonly type: "format" }
   | { readonly type: "measure" }
   /** The engine's answer to the `checkRequest` with the same serial. */
   | { readonly type: "checkResult"; readonly serial: number; readonly findings: readonly CheckFinding[] }
@@ -79,7 +83,9 @@ export type EditorCommand =
       readonly type: "findResult";
       readonly serial: number;
       readonly result: { readonly total: number; readonly capped: boolean } | null;
-    };
+    }
+  /** The engine's answer to the `formatRequest` with the same serial; null when it refused. */
+  | { readonly type: "formatResult"; readonly serial: number; readonly text: string | null };
 
 export type ScrollEdge = "top" | "bottom";
 
@@ -101,7 +107,9 @@ export type EditorEvent =
   | { readonly type: "findSearch"; readonly serial: number; readonly query: string }
   | { readonly type: "findStep"; readonly index: number }
   /** The text to check; the answer comes back as `checkResult` with the same serial. */
-  | { readonly type: "checkRequest"; readonly serial: number; readonly doc: string };
+  | { readonly type: "checkRequest"; readonly serial: number; readonly doc: string }
+  /** The text to format, the selection or the whole query; the answer is `formatResult`. */
+  | { readonly type: "formatRequest"; readonly serial: number; readonly text: string };
 
 export interface EditorHandle {
   post(command: EditorCommand): void;

@@ -186,7 +186,7 @@ fn given_unknown_connection_when_run_then_details_list_names() {
     assert_eq!(output.status.code(), Some(1), "{all}");
     assert!(all.contains("no connection named \"orders\""), "{all}");
     assert!(
-        all.contains("connections: shop, mysql, tidb, postgres"),
+        all.contains("connections: shop, mysql, tidb, postgres, perf_db"),
         "{all}"
     );
 }

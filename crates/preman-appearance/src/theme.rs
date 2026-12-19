@@ -65,6 +65,17 @@ pub const FLOW_TOKENS: [&str; 11] = [
 /// `COLOR_TOKENS` and from each other by the same audit.
 pub const VERB_TOKENS: [&str; 2] = ["method-kafka", "method-sql"];
 
+/// The databases a SQL request can reach, in each product's own colour fitted to the theme (record
+/// 133). A list of their own because they are not verbs: they are held to the 3:1 of a glyph on
+/// every surface a row sits on, never to each other or to the verbs.
+pub const BRAND_TOKENS: [&str; 5] = [
+    "brand-mysql",
+    "brand-mariadb",
+    "brand-tidb",
+    "brand-postgres",
+    "brand-sqlite",
+];
+
 /// Every `--syntax-*` token a theme sets, in order; `template` is preman's own `{{variable}}`.
 pub const SYNTAX_TOKENS: [&str; 36] = [
     "comment",
@@ -119,6 +130,8 @@ pub struct Theme {
     pub colors: [Text; COLOR_TOKENS.len()],
     /// `verbs[i]` is `VERB_TOKENS[i]`.
     pub verbs: [Text; VERB_TOKENS.len()],
+    /// `brands[i]` is `BRAND_TOKENS[i]`.
+    pub brands: [Text; BRAND_TOKENS.len()],
     pub syntax: [Text; SYNTAX_TOKENS.len()],
     pub shadow_float: Text,
     /// `flow[i]` is `FLOW_TOKENS[i]`.
@@ -135,6 +148,9 @@ impl Theme {
         }
         if let Some(at) = VERB_TOKENS.iter().position(|t| *t == token) {
             return Some(&self.verbs[at]);
+        }
+        if let Some(at) = BRAND_TOKENS.iter().position(|t| *t == token) {
+            return Some(&self.brands[at]);
         }
         let at = COLOR_TOKENS.iter().position(|t| *t == token)?;
         Some(&self.colors[at])

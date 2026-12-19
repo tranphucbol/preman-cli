@@ -15,6 +15,7 @@ use protocol::{CatalogNode, CatalogNodeKind, Intent, MutateOp, RequestKind};
 use wasm_bindgen::JsCast;
 
 use crate::agent_window::{AgentsStore, held};
+use crate::brand::SqlMarkGlyph;
 use crate::bridge;
 use crate::controls::skeleton_block;
 use crate::dom;
@@ -22,7 +23,7 @@ use crate::flow_editor::CANVAS_SELECTOR as FLOW_CANVAS;
 use crate::icons::{self, CARET_SIZE, ICON_SIZE, MARK_SIZE, glyph};
 use crate::layout::LayoutStore;
 use crate::menu::{ContextMenu, Entry};
-use crate::method::{GRPC_LABEL, KAFKA_CLASS, SQL_CLASS, SQL_LABEL, UNSUPPORTED_LABEL, Verb, kind_glyph, verb};
+use crate::method::{GRPC_LABEL, KAFKA_CLASS, UNSUPPORTED_LABEL, Verb, kind_glyph, verb};
 use crate::model::git::{self, GitDecoration};
 use crate::model::opening::{SKELETON_DELAY_MS, skeleton_row_count, skeleton_widths};
 use crate::model::order::{DropSide, resolve_drop};
@@ -994,7 +995,7 @@ fn TreeView() -> Element {
                             Verb::Unsupported => rsx! { span { class: "font-mono text-2xs text-ink-faint", "{UNSUPPORTED_LABEL}" } },
                             Verb::Grpc => rsx! { span { class: "font-mono text-2xs text-method-grpc", "{GRPC_LABEL}" } },
                             Verb::Kafka { label } => rsx! { span { class: "font-mono text-2xs {KAFKA_CLASS}", "{label}" } },
-                            Verb::Sql => rsx! { span { class: "font-mono text-2xs {SQL_CLASS}", "{SQL_LABEL}" } },
+                            Verb::Sql => rsx! { SqlMarkGlyph { node_id: node.id.clone(), class: "" } },
                             Verb::Http { label, class } => rsx! { span { class: "font-mono text-2xs uppercase {class}", "{label}" } },
                         }
                     }

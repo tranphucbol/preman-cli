@@ -9,6 +9,7 @@
 mod agent_window;
 mod body_preview;
 mod body_viewer;
+mod brand;
 mod bridge;
 mod cli_pane;
 mod code_mock_pane;

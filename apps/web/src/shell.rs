@@ -14,6 +14,7 @@ use std::rc::Rc;
 use protocol::session::{CreateWorkspaceResult, HostFailure, SessionSnapshot, WorkspaceHandle};
 use protocol::{Catalog, DocumentKind, EnginePush, MethodChoice, MutateOp, RequestKind};
 
+use crate::brand::SqlBrandsReader;
 use crate::bridge;
 use crate::code_mock_pane::{CodeMockPane, CodeMockStore, use_code_mocks};
 use crate::command_pane::CommandPane;
@@ -450,6 +451,7 @@ pub fn App() -> Element {
     rsx! {
         div { class: if islands { "flex h-full flex-col bg-frame" } else { "flex h-full flex-col" },
             TitleBar { gutter: boot.title_bar_gutter, on_settings: move |_| overlay.set(Some(Overlay::Settings)) }
+            SqlBrandsReader {}
             div {
                 class: if islands { "relative flex min-h-0 flex-1 flex-col pt-island-gap pr-island-gap" } else { "relative flex min-h-0 flex-1 flex-col" },
                 onmounted: move |event| column.set(dom::element_of(&event.data())),

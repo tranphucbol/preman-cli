@@ -33,6 +33,8 @@ pub mod target {
     pub const INK_FAINT: f64 = 4.6;
     pub const GLYPH: f64 = 3.3;
     pub const METHOD: f64 = 4.5;
+    /// A database's logo: WCAG's floor for a glyph that carries meaning (1.4.11).
+    pub const BRAND: f64 = 3.0;
     pub const ACCENT_FILL: f64 = 3.0;
     pub const ACCENT_FOREGROUND: f64 = 4.5;
 }

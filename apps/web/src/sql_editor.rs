@@ -4,27 +4,33 @@
 //! Every edit goes through the tab's field edits like any other request's, so the YAML keeps every
 //! byte the editor did not touch (record 069).
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
-use protocol::{EngineCall, SqlConnection};
+use futures_util::FutureExt;
+use protocol::{EngineCall, SqlConnection, SqlTarget};
 use serde_json::Value;
 
+use crate::body_preview::NO_ENVIRONMENT_LABEL;
+use crate::brand::{UNKNOWN_GLYPH, brand, brand_class, brand_glyph};
 use crate::bridge;
-use crate::controls::{Button, Field, IconButton, Labelled, Switch, Variant};
-use crate::editor::{CodeEditor, EditorEvent};
+use crate::controls::{Button, CopyButton, CopyRead, Field, IconButton, Labelled, Switch, Variant};
+use crate::dom;
+use crate::editor::{self, CodeEditor, EditorEvent, FormatReply};
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::method::SQL_CLASS;
 use crate::model::body::CodeLanguage;
 use crate::model::kafka::{number_or_text, text_or_absent};
 use crate::model::request::edit;
+use crate::model::runs::RequestStatus;
 use crate::model::sql::{
-    DEFAULT_ROW_LIMIT, DEFAULT_TIMEOUT_MS, QUERY_TIMEOUT_MS, ROW_LIMIT, SCHEMA, dialect_label, dialect_of,
-    edit_connection, edit_mutations, edit_query, read_connection, read_mutations, read_query, read_setting,
-    setting_path,
+    DEFAULT_ROW_LIMIT, DEFAULT_TIMEOUT_MS, QUERY_TIMEOUT_MS, ROW_LIMIT, SCHEMA, brand_after_run, edit_connection,
+    edit_mutations, edit_query, read_connection, read_mutations, read_query, read_setting, server_of, setting_path,
 };
 use crate::model::tabs::{SubTab, SubTabEntry};
 use crate::request_editor::{SAVE_LABEL, SAVED_LABEL, apply};
-use crate::session::SessionStore;
+use crate::session::{Failure, SessionStore};
 use crate::shell::AppearanceStore;
+use crate::token_box::session_environment;
 use crate::workspace::WorkspaceStore;
 
 pub const SQL_SUB_TABS: [SubTabEntry; 4] = [
@@ -53,8 +59,15 @@ const CANCEL_LABEL: &str = "Cancel";
 const PICK_CONNECTION_LABEL: &str = "Pick a connection";
 const LISTING: &str = "Reading .postman/connections.yaml";
 const NO_CONNECTIONS: &str = "No connections yet. Add one to .postman/connections.yaml with a url.";
+/// The chip and the picker where no database is known ahead of a run.
 const UNKNOWN_DIALECT: &str = "SQL";
+/// The chip where an unset variable or an empty field leaves no database to name.
+const NOT_SET: &str = "Not set";
+const READING_TARGET: &str = "Reading the connection";
 const HEADING: &str = "text-xs font-medium text-ink";
+const QUERY_HEADING: &str = "Query";
+const FORMAT_LABEL: &str = "Format (⇧⌥F)";
+const COPY_QUERY_LABEL: &str = "Copy query";
 const NOTE: &str = "text-2xs text-ink-faint";
 const WRITES_TITLE: &str = "Allow writes";
 const WRITES_DETAIL: &str =
@@ -80,30 +93,30 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     let connection = read_connection(&data);
     let mut listing = use_signal(|| Listing::Asking);
     let mut picking = use_signal(|| false);
-    let mut ask = move || {
+    // Each url is read in the session's environment, so the picker names the product a
+    // `{{variable}}` url reaches there.
+    let list_call = EngineCall::SqlConnections {
+        environment: session_environment(session),
+        at: Some(node_id.clone()),
+    };
+    let mut ask = move |call: EngineCall| {
         listing.set(Listing::Asking);
         spawn(async move {
-            let answer = bridge::engine::<Vec<SqlConnection>>(EngineCall::SqlConnections).await;
+            let answer = bridge::engine::<Vec<SqlConnection>>(call).await;
             listing.set(match answer {
                 Ok(connections) => Listing::Listed(connections),
                 Err(error) => Listing::Failed(error.message),
             });
         });
     };
-    use_hook(ask);
-    let dialect = match &*listing.read() {
-        Listing::Listed(connections) => dialect_of(connections, &connection).map(dialect_label),
-        _ => None,
-    }
-    .unwrap_or(UNKNOWN_DIALECT);
+    use_hook({
+        let call = list_call.clone();
+        move || ask(call)
+    });
     rsx! {
         div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
             "data-alert-anchor": "",
-            span {
-                id: "sql-dialect",
-                class: "flex h-control shrink-0 items-center px-1.5 font-mono text-xs font-medium {SQL_CLASS}",
-                "{dialect}"
-            }
+            SqlTargetChip { node_id: node_id.clone(), connection: connection.clone() }
             div { class: "relative flex min-w-0 flex-1 items-center gap-1",
                 div { class: "min-w-0 flex-1",
                     Field {
@@ -129,7 +142,7 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                     active: picking(),
                     onclick: move |_| {
                         if !*picking.peek() {
-                            ask();
+                            ask(list_call.clone());
                         }
                         picking.toggle();
                     },
@@ -179,9 +192,10 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                                             }
                                         },
                                         span { class: "flex items-center gap-2",
+                                            {brand_glyph(listed.brand.as_deref(), ICON_SIZE, "")}
                                             span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink", "{listed.name}" }
-                                            span { class: "shrink-0 font-mono text-2xs {SQL_CLASS}",
-                                                "{listed.dialect.as_deref().map(dialect_label).unwrap_or(UNKNOWN_DIALECT)}"
+                                            span { class: "shrink-0 text-2xs {brand_class(listed.brand.as_deref())}",
+                                                "{brand_label(listed.brand.as_deref())}"
                                             }
                                         }
                                         if let Some(label) = &listed.label {
@@ -230,27 +244,222 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     }
 }
 
+/// The database a request reaches in the session's environment: its logo and its name, with a
+/// card on hover or focus that walks the variables to the url (record 133). The engine resolves;
+/// the page only draws what it answers.
+#[component]
+fn SqlTargetChip(node_id: String, connection: String) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let mut session = use_context::<SessionStore>();
+    let environment = session_environment(session);
+    // A catalog push is how an edited connections.yaml or environment reaches the chip; the write
+    // counter is how a variable written from the token box reaches it first.
+    let revision = Rc::as_ptr(&workspace.tree.read()) as usize;
+    let writes = (session.variable_writes)();
+    let mut target = use_signal(|| None::<Result<SqlTarget, String>>);
+    let mut asked = use_signal(|| 0_u32);
+    let question = (
+        connection.clone(),
+        environment.clone(),
+        node_id.clone(),
+        revision,
+        writes,
+    );
+    use_effect(use_reactive!(|question| {
+        let (connection, environment, at, _, _) = question;
+        asked += 1;
+        let mine = *asked.peek();
+        spawn(async move {
+            let answer = bridge::engine::<SqlTarget>(EngineCall::SqlTarget {
+                connection,
+                environment,
+                at: Some(at),
+            })
+            .await;
+            if *asked.peek() == mine {
+                target.set(Some(answer.map_err(|error| error.message)));
+            }
+        });
+    }));
+
+    // A run that finishes while the chip is up names the server it reached; one from before the
+    // chip mounted may have run in another environment, so it teaches nothing.
+    let finished = session
+        .runs
+        .read()
+        .latest_for(&node_id)
+        .filter(|run| run.status == RequestStatus::Done)
+        .map(|run| (run.run_id.clone(), run.body.as_ref().and_then(server_of)));
+    let mut seen = use_signal(|| finished.as_ref().map(|(run_id, _)| run_id.clone()));
+    let learned = (finished, (connection.clone(), environment.clone()));
+    use_effect(use_reactive!(|learned| {
+        let (finished, memory_key) = learned;
+        let Some((run_id, server)) = finished else { return };
+        if seen.peek().as_ref() == Some(&run_id) {
+            return;
+        }
+        seen.set(Some(run_id));
+        if let Some(server) = server {
+            session.sql_servers.write().insert(memory_key, server);
+        }
+    }));
+
+    let server = session
+        .sql_servers
+        .read()
+        .get(&(connection.clone(), environment.clone()))
+        .cloned();
+    let known = target.read().clone();
+    let answered = known.as_ref().and_then(|answer| answer.as_ref().ok());
+    let slug = server
+        .as_deref()
+        .and_then(brand_after_run)
+        .or_else(|| answered.and_then(|target| target.brand.as_deref()));
+    let unset = connection.trim().is_empty() || answered.is_some_and(|target| !target.missing.is_empty());
+    let name = if unset && server.is_none() {
+        NOT_SET
+    } else {
+        brand_label(slug)
+    };
+    let shown = if unset && server.is_none() { None } else { slug };
+    let in_environment = environment
+        .as_deref()
+        .map_or_else(|| format!(" with {NO_ENVIRONMENT_LABEL}"), |name| format!(" in {name}"));
+    rsx! {
+        div {
+            id: "sql-target",
+            class: "group relative flex h-control shrink-0 items-center gap-1.5 rounded-sm px-1.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent",
+            tabindex: "0",
+            "data-brand": shown.unwrap_or(UNKNOWN_GLYPH),
+            "aria-describedby": "sql-target-card",
+            {brand_glyph(shown, ICON_SIZE, "")}
+            span { id: "sql-target-name", class: "text-xs font-medium {brand_class(shown)}", "{name}" }
+            div {
+                id: "sql-target-card",
+                role: "tooltip",
+                class: "absolute top-full left-0 z-menu mt-1 hidden w-96 flex-col gap-1.5 rounded-popover border border-line-strong bg-panel p-2.5 shadow-popover group-hover:flex group-focus-within:flex",
+                match &known {
+                    None => rsx! { p { class: NOTE, "{READING_TARGET}" } },
+                    Some(Err(message)) => rsx! { p { class: "text-2xs text-danger", "{message}" } },
+                    Some(Ok(target)) => rsx! {
+                        if let Some(resolved) = &target.connection {
+                            p { class: "flex items-baseline gap-2",
+                                span { class: "truncate font-mono text-xs text-ink", "{resolved}" }
+                                if let Some(label) = &target.label {
+                                    span { class: "truncate text-2xs text-ink-dim", "{label}" }
+                                }
+                            }
+                        }
+                        for hop in target.hops.iter() {
+                            p { key: "{hop.token}", "data-hop": "{hop.token}", class: "flex items-baseline gap-1.5 text-2xs text-ink-dim",
+                                span { class: "font-mono text-ink", "{{{{{hop.token}}}}}" }
+                                span { "is" }
+                                span { class: "min-w-0 truncate font-mono text-ink", "{hop.value}" }
+                                span { class: "shrink-0", "from {hop.scope}" }
+                            }
+                        }
+                        for name in target.missing.iter() {
+                            p { key: "{name}", "data-missing": "{name}", class: "text-2xs text-warn",
+                                span { class: "font-mono", "{{{{{name}}}}}" }
+                                " is not set{in_environment}"
+                            }
+                        }
+                        if let Some(url) = &target.url {
+                            p { class: "truncate font-mono text-2xs text-ink-dim", title: "{url}", "{url}" }
+                        }
+                        if let Some(problem) = &target.problem {
+                            p { class: "text-2xs text-ink-dim", "{problem}" }
+                        }
+                        if let Some(server) = &server {
+                            p { class: NOTE, "The last run here reached {server}." }
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+fn brand_label(slug: Option<&str>) -> &'static str {
+    slug.and_then(brand).map_or(UNKNOWN_DIALECT, |mark| mark.name)
+}
+
 /// The statement, in the SQL editor with the workspace's variables.
 #[component]
 pub fn SqlQueryPane(node_id: String, data: Value) -> Element {
     let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
+    let mut format_requests = use_signal(|| 0u32);
+    let mut format_reply = use_signal(|| None::<FormatReply>);
     let query = read_query(&data);
+    let connection = read_connection(&data);
     let current = query.clone();
+    let read: CopyRead = {
+        let node_id = node_id.clone();
+        Callback::new(move |()| {
+            let node_id = node_id.clone();
+            async move {
+                editor::flush();
+                dom::sleep(0).await;
+                let data = workspace.tabs.peek().get(&node_id)?.data()?;
+                Some(read_query(&data))
+            }
+            .boxed_local()
+        })
+    };
     rsx! {
         div { id: "sql-query", class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                span { class: NOTE, "{QUERY_HEADING}" }
+                div { class: "ml-auto flex shrink-0 items-center gap-1",
+                    IconButton {
+                        id: "sql-format",
+                        label: FORMAT_LABEL,
+                        onclick: move |_| format_requests += 1,
+                        {glyph(icons::FORMAT, ICON_SIZE, "")}
+                    }
+                    CopyButton { label: COPY_QUERY_LABEL, read }
+                }
+            }
             CodeEditor {
                 doc: query,
                 variant,
                 language: CodeLanguage::Sql,
                 placeholder: QUERY_PLACEHOLDER,
-                on_event: move |event: EditorEvent| {
-                    if let EditorEvent::Commit { doc } = event
-                        && doc != current
-                    {
+                format: true,
+                format_requests,
+                format_reply,
+                on_event: move |event: EditorEvent| match event {
+                    EditorEvent::Commit { doc } if doc != current => {
                         apply(workspace, &node_id, vec![edit_query(&doc)]);
                     }
+                    EditorEvent::FormatRequest { serial, text } => {
+                        let call = EngineCall::SqlFormat {
+                            text,
+                            connection: connection.clone(),
+                            environment: session_environment(session),
+                            at: Some(node_id.clone()),
+                        };
+                        let node_id = node_id.clone();
+                        spawn(async move {
+                            let text = match bridge::engine::<String>(call).await {
+                                Ok(text) => Some(text),
+                                Err(error) => {
+                                    session.fail_on(&node_id, Failure {
+                                        message: error.message,
+                                        details: error.details,
+                                        source: None,
+                                        request: None,
+                                    });
+                                    None
+                                }
+                            };
+                            format_reply.set(Some(FormatReply { serial, text }));
+                        });
+                    }
+                    _ => {}
                 },
             }
         }

@@ -39,6 +39,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ffb900"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#537580"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#53798c"), // brand-sqlite
+        ],
         syntax: [
             B("#848484"), // comment
             B("#848484"), // comment-doc
@@ -126,6 +133,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#973c00"), // method-kafka
             B("#4a5c00"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#5c5270"), // comment
@@ -215,6 +229,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#bdaa2a"), // method-kafka
             B("#bed768"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#597a86"), // brand-mariadb
+            B("#dc342c"), // brand-tidb
+            B("#496fe1"), // brand-postgres
+            B("#597e91"), // brand-sqlite
+        ],
         syntax: [
             B("#a3adba"), // comment
             B("#8d96a2"), // comment-doc
@@ -302,6 +323,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#765200"), // method-kafka
             B("#198000"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#676f7a"), // comment
@@ -391,6 +419,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2a56b"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#61818d"), // brand-mariadb
+            B("#de2b23"), // brand-tidb
+            B("#4a70e2"), // brand-postgres
+            B("#557c8f"), // brand-sqlite
+        ],
         syntax: [
             B("#8d8d8d"), // comment
             B("#8a8a8a"), // comment-doc
@@ -478,6 +513,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#b1540f"), // method-kafka
             B("#5a7654"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#525252"), // comment
@@ -567,6 +609,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2a56b"), // method-kafka
             B("#71c197"), // method-sql
         ],
+        brands: [
+            B("#5585aa"), // brand-mysql
+            B("#698896"), // brand-mariadb
+            B("#df403b"), // brand-tidb
+            B("#5276e4"), // brand-postgres
+            B("#5d8298"), // brand-sqlite
+        ],
         syntax: [
             B("#a6adc8"), // comment
             B("#9298b1"), // comment-doc
@@ -654,6 +703,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#745000"), // method-kafka
             B("#5f714c"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#686b80"), // comment
@@ -743,6 +799,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ffcb1d"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#577982"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#4a7486"), // brand-sqlite
+        ],
         syntax: [
             B("#b6b9e4"), // comment
             B("#9ea0c6"), // comment-doc
@@ -830,6 +893,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#894300"), // method-kafka
             B("#717000"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#52526b"), // comment
@@ -919,6 +989,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#df6400"), // method-kafka
             B("#799300"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#5e7a7e"), // brand-mariadb
+            B("#de2a1f"), // brand-tidb
+            B("#4a6fe0"), // brand-postgres
+            B("#5e7e89"), // brand-sqlite
+        ],
         syntax: [
             B("#90877e"), // comment
             B("#8d8881"), // comment-doc
@@ -1006,6 +1083,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#764b44"), // method-kafka
             B("#607300"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#746a60"), // comment
@@ -1095,6 +1179,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ac7b3d"), // method-kafka
             B("#ce9b47"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#58777e"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#587b89"), // brand-sqlite
+        ],
         syntax: [
             B("#878580"), // comment
             B("#858482"), // comment-doc
@@ -1182,6 +1273,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#9b3910"), // method-kafka
             B("#8e6900"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#6f6e69"), // comment
@@ -1271,6 +1369,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2a56b"), // method-kafka
             B("#c0a55a"), // method-sql
         ],
+        brands: [
+            B("#5f8cad"), // brand-mysql
+            B("#718d92"), // brand-mariadb
+            B("#e44e44"), // brand-tidb
+            B("#5d7ee3"), // brand-postgres
+            B("#648794"), // brand-sqlite
+        ],
         syntax: [
             B("#a89984"), // comment
             B("#a39788"), // comment-doc
@@ -1358,6 +1463,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#915824"), // method-kafka
             B("#455900"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#6f645a"), // comment
@@ -1447,6 +1559,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#cf8e6d"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4c7fa5"), // brand-mysql
+            B("#6a8792"), // brand-mariadb
+            B("#df4039"), // brand-tidb
+            B("#5276e2"), // brand-postgres
+            B("#5e8294"), // brand-sqlite
+        ],
         syntax: [
             B("#8c9096"), // comment
             B("#799683"), // comment-doc
@@ -1534,6 +1653,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#825000"), // method-kafka
             B("#6c7600"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#717171"), // comment
@@ -1623,6 +1749,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff9b88"), // method-kafka
             B("#acc91f"), // method-sql
         ],
+        brands: [
+            B("#4c7fa4"), // brand-mysql
+            B("#5e7d81"), // brand-mariadb
+            B("#df4034"), // brand-tidb
+            B("#5276e0"), // brand-postgres
+            B("#5e818b"), // brand-sqlite
+        ],
         syntax: [
             B("#8b8b9c"), // comment
             B("#8d8c86"), // comment-doc
@@ -1710,6 +1843,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#a11800"), // method-kafka
             B("#2e5c24"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#69665a"), // comment
@@ -1799,6 +1939,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2a56b"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#50737d"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#456e82"), // brand-sqlite
+        ],
         syntax: [
             B("#7a7a7a"), // comment
             B("#7a7a7a"), // comment-doc
@@ -1886,6 +2033,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#b15511"), // method-kafka
             B("#5b7912"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#6f6f6f"), // comment
@@ -1975,6 +2129,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2a56b"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#50737d"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#456e82"), // brand-sqlite
+        ],
         syntax: [
             B("#8c8c8c"), // comment
             B("#8c8c8c"), // comment-doc
@@ -2062,6 +2223,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#b15511"), // method-kafka
             B("#517b09"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#6f6f6f"), // comment
@@ -2151,6 +2319,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#d1a963"), // method-kafka
             B("#9ece6a"), // method-sql
         ],
+        brands: [
+            B("#4d7fa5"), // brand-mysql
+            B("#63838a"), // brand-mariadb
+            B("#e24239"), // brand-tidb
+            B("#5377e3"), // brand-postgres
+            B("#638795"), // brand-sqlite
+        ],
         syntax: [
             B("#c5c5c0"), // comment
             B("#adada8"), // comment-doc
@@ -2238,6 +2413,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#6f5400"), // method-kafka
             B("#467666"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#6d5c40"), // comment
@@ -2327,6 +2509,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f78c6c"), // method-kafka
             B("#ffd64f"), // method-sql
         ],
+        brands: [
+            B("#4c7ea5"), // brand-mysql
+            B("#597b89"), // brand-mariadb
+            B("#dc342d"), // brand-tidb
+            B("#496fe2"), // brand-postgres
+            B("#597f94"), // brand-sqlite
+        ],
         syntax: [
             B("#738ea4"), // comment
             B("#778ea0"), // comment-doc
@@ -2414,6 +2603,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#7f6944"), // method-kafka
             B("#5d7500"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#686d6d"), // comment
@@ -2503,6 +2699,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#eac196"), // method-kafka
             B("#c3c54f"), // method-sql
         ],
+        brands: [
+            B("#4c7fa5"), // brand-mysql
+            B("#5d7f8b"), // brand-mariadb
+            B("#df4039"), // brand-tidb
+            B("#5276e3"), // brand-postgres
+            B("#5d8295"), // brand-sqlite
+        ],
         syntax: [
             B("#a4adbf"), // comment
             B("#9098aa"), // comment-doc
@@ -2590,6 +2793,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#9b5600"), // method-kafka
             B("#557011"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#4c566a"), // comment
@@ -2679,6 +2889,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#e89c62"), // method-kafka
             B("#adcb21"), // method-sql
         ],
+        brands: [
+            B("#4c7fa5"), // brand-mysql
+            B("#5c7d88"), // brand-mariadb
+            B("#de3f38"), // brand-tidb
+            B("#5276e2"), // brand-postgres
+            B("#5c8193"), // brand-sqlite
+        ],
         syntax: [
             B("#878e9e"), // comment
             B("#888e9b"), // comment-doc
@@ -2766,6 +2983,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#726f00"), // method-kafka
             B("#147d00"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#666c79"), // comment
@@ -2855,6 +3079,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#bba055"), // method-kafka
             B("#6acb82"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#57757c"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#4c7181"), // brand-sqlite
+        ],
         syntax: [
             B("#728772"), // comment
             B("#748574"), // comment-doc
@@ -2942,6 +3173,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#9f3e00"), // method-kafka
             B("#43796f"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#677367"), // comment
@@ -3031,6 +3269,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#f2a56b"), // method-kafka
             B("#49ab64"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#587a83"), // brand-mariadb
+            B("#dc2920"), // brand-tidb
+            B("#496fe1"), // brand-postgres
+            B("#587d8e"), // brand-sqlite
+        ],
         syntax: [
             B("#7a8b8c"), // comment
             B("#7a8b8d"), // comment-doc
@@ -3118,6 +3363,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#ad5109"), // method-kafka
             B("#396200"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#606e70"), // comment
@@ -3207,6 +3459,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff8b58"), // method-kafka
             B("#a8bd95"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#53758c"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#48718f"), // brand-sqlite
+        ],
         syntax: [
             B("#7a88cf"), // comment
             B("#737eb9"), // comment-doc
@@ -3294,6 +3553,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#704200"), // method-kafka
             B("#007000"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#575d88"), // comment
@@ -3383,6 +3649,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ffa694"), // method-kafka
             B("#afce61"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#5d7b85"), // brand-mariadb
+            B("#dd1f16"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#517789"), // brand-sqlite
+        ],
         syntax: [
             B("#a0a0a0"), // comment
             B("#8a8a8a"), // comment-doc
@@ -3470,6 +3743,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#896e00"), // method-kafka
             B("#527d0d"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#717171"), // comment
@@ -3559,6 +3839,13 @@ pub static GENERATED: [Theme; 42] = [
             B("#ff8772"), // method-kafka
             B("#b8d86b"), // method-sql
         ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#58767c"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#4d7281"), // brand-sqlite
+        ],
         syntax: [
             B("#798579"), // comment
             B("#838280"), // comment-doc
@@ -3646,6 +3933,13 @@ pub static GENERATED: [Theme; 42] = [
         verbs: [
             B("#a25a00"), // method-kafka
             B("#5e7500"), // method-sql
+        ],
+        brands: [
+            B("#4479a1"), // brand-mysql
+            B("#003545"), // brand-mariadb
+            B("#dc150b"), // brand-tidb
+            B("#4169e1"), // brand-postgres
+            B("#003b57"), // brand-sqlite
         ],
         syntax: [
             B("#666f66"), // comment
