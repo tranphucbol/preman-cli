@@ -1,6 +1,6 @@
 # 006: The app never regenerates `methodDescriptor`
 
-Status: Accepted
+Status: Accepted; extended by 129 (a reflected schema is never written either)
 
 ## Decision
 
