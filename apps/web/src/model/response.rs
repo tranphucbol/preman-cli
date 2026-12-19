@@ -58,6 +58,8 @@ pub const KAFKA_READ: &str = "READ";
 pub const SQL_COMMITTED: &str = "COMMITTED";
 pub const SQL_ROLLED_BACK: &str = "ROLLED BACK";
 pub const SQL_OPEN: &str = "OPEN";
+/// A statement the database answered with an error; it reads as the danger default.
+pub const SQL_ERROR: &str = "ERROR";
 
 /// Which failures the caller can fix: the `google/rpc/code.proto` mapping to HTTP, so every
 /// status it maps to a 4xx reads warn and every 5xx danger. An unknown name is not excused.
@@ -267,6 +269,10 @@ const KAFKA_NOTHING_MATCHED: FailureCopy = copy(
     "Records came in, and the filter on the Read tab kept none of them.",
 );
 const CANCELLED_FAILURE: FailureCopy = copy("Stopped", "The run was stopped before it finished.");
+const SQL_REFUSED: FailureCopy = copy(
+    "The statement was refused",
+    "Nothing changed. The message below says why.",
+);
 
 /// What the Kafka client and the runner say, in the words of `preman-kafka` and `kafka_read.rs`.
 const KAFKA_AUTH_MESSAGE: &str = "refused the SASL login";
@@ -308,6 +314,7 @@ pub fn failure_copy(failure: &ResponseFailure, status: Option<&Status>) -> Failu
         },
         (_, None) => kafka_failure_copy(&failure.message).unwrap_or(NO_RESPONSE_FAILURE),
         (_, Some(Status::Code(_))) => UNKNOWN_FAILURE,
+        (_, Some(Status::Name(name))) if name == SQL_ERROR => SQL_REFUSED,
         (_, Some(Status::Name(name))) => grpc_failure_copy(name).unwrap_or(UNKNOWN_FAILURE),
     }
 }
@@ -980,6 +987,18 @@ mod tests {
         assert_eq!(
             failure_copy(&failed(FailureStage::Transport, ""), Some(&Status::Code(500))).title,
             "The call failed"
+        );
+    }
+
+    #[test]
+    fn given_a_sql_error_status_when_failure_copy_then_it_says_the_statement_was_refused() {
+        assert_eq!(
+            failure_copy(
+                &failed(FailureStage::Transport, ""),
+                Some(&Status::Name(SQL_ERROR.to_owned()))
+            )
+            .title,
+            "The statement was refused"
         );
     }
 

@@ -20,7 +20,6 @@ const COMMIT_LABEL: &str = "Commit";
 const ROLL_BACK_LABEL: &str = "Roll back";
 const COMMITTED_NOTE: &str = "Committed.";
 const ROLLED_BACK_NOTE: &str = "Rolled back. Nothing changed.";
-const READ_ONLY_ENDING: &str = "read-only";
 const ROLLED_BACK_ENDING: &str = "rolled-back";
 const COMMITTED_ENDING: &str = "committed";
 const COLUMN_HEAD: &str = "text-2xs text-ink-faint";
@@ -120,7 +119,9 @@ pub fn SqlResultView(grid: SqlGrid, history: Option<i64>) -> Element {
                 }
             }
             if grid.columns.is_empty() {
-                {hint(&ending_note(&grid))}
+                if let Some(note) = ending_note(&grid) {
+                    {hint(note)}
+                }
             } else {
                 div { class: "flex min-h-0 flex-1 flex-col overflow-x-auto",
                     div { class: "flex min-h-0 flex-1 flex-col", style: "min-width: {total_ch}ch",
@@ -204,13 +205,13 @@ fn HoldBar(hold: Hold) -> Element {
     }
 }
 
-fn ending_note(grid: &SqlGrid) -> String {
-    let changed = grid.summary();
+/// How the transaction ended; the count is already in the toolbar above, and an open one has the
+/// commit bar.
+fn ending_note(grid: &SqlGrid) -> Option<&'static str> {
     match grid.transaction.as_str() {
-        ROLLED_BACK_ENDING => format!("{changed}, then rolled back. Nothing changed."),
-        COMMITTED_ENDING => format!("{changed}, committed."),
-        READ_ONLY_ENDING | OPEN_TRANSACTION | "" => format!("{changed}."),
-        other => format!("{changed}, {other}."),
+        ROLLED_BACK_ENDING => Some(ROLLED_BACK_NOTE),
+        COMMITTED_ENDING => Some(COMMITTED_NOTE),
+        _ => None,
     }
 }
 

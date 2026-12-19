@@ -99,6 +99,7 @@ describe("a SQL request against the shop's SQLite file", () => {
     await open("Missing Column");
     await run();
     await expect($("#response-failure")).toHaveText(expect.stringContaining("merchant"));
+    await expect($("#response-failure")).toHaveText(expect.stringContaining("The statement was refused"));
     await shoot("sql-error-preman-dark");
   });
 });

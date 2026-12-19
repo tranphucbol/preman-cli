@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use protocol::mock::{ExampleSource, SavedExample};
+use protocol::run::{EXIT_BUSINESS, ExitCode};
 use protocol::{ConsoleLine, FailureStage, HeaderPairs, ResponseFailure as Failure, ResponseHead, SentRequest, Status};
 use serde_json::{Map, Value};
 
@@ -390,6 +391,10 @@ fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
     }
 }
 
+fn refused_sql(run: &RequestRun, code: ExitCode) -> bool {
+    code == EXIT_BUSINESS && matches!(run.sent, Some(SentRequest::Sql { .. }))
+}
+
 #[component]
 fn Summary(run: RequestRun, note: Option<String>) -> Element {
     let running = run.status == RequestStatus::Running;
@@ -421,7 +426,8 @@ fn Summary(run: RequestRun, note: Option<String>) -> Element {
             } else if let Some(body) = &run.body {
                 span { id: "response-size", class: "text-ink-dim", "{format_bytes(body.byte_length)}" }
             }
-            if let Some(code) = run.exit_code.filter(|code| !is_clean_exit(*code)) {
+            // A refused SQL statement exits 3 like a gRPC return code; its ERROR tag already says it.
+            if let Some(code) = run.exit_code.filter(|code| !is_clean_exit(*code) && !refused_sql(&run, *code)) {
                 span { class: tone_class(exit_tone(code)), "{exit_label(code)}" }
             }
             if let Some(note) = note {

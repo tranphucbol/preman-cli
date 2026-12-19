@@ -2,6 +2,7 @@
 //! query's tokens, run the one statement, then the post-response scripts against its rows.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use preman_errors::{Exit, PremanError};
 use preman_http::transport::CANCELLED_MESSAGE;
@@ -52,6 +53,7 @@ const COMMITTED_STATUS: &str = "COMMITTED";
 const OPEN_STATUS: &str = "OPEN";
 /// The status of a statement that did not run.
 pub(crate) const ERROR_STATUS: &str = "ERROR";
+const MS_PER_SECOND: f64 = 1000.0;
 const SKIPPED_NOT_RUN: &str = "test scripts skipped: the statement did not run";
 const READ_ONLY_HERE: &str =
     "settings.mutationsEnabled is ignored here: this run is read-only, so a write is refused";
@@ -161,14 +163,16 @@ pub(crate) fn run_sql_request(
         }
         PremanError::new(CANCELLED_MESSAGE).with_exit_code(Exit::Transport)
     });
+    let started = Instant::now();
     let result = machine.runtime.block_on(preman_sql::run(query, cancel));
     let (result, failure) = match result {
         Ok(result) => (Some(result), None),
         Err(error) => (None, Some(error)),
     };
-    let duration_ms = result
-        .as_ref()
-        .map_or(0.0, |result| result.duration_ms as f64);
+    let duration_ms = result.as_ref().map_or_else(
+        || started.elapsed().as_secs_f64() * MS_PER_SECOND,
+        |result| result.duration_ms as f64,
+    );
     if let Some(result) = &result {
         if result.truncated {
             warnings.push(truncated_note(result));
@@ -193,7 +197,18 @@ pub(crate) fn run_sql_request(
                     )
                 });
             }
-            (None, Some(error)) => events.failure_with(statement_failure(error, &entry.file)),
+            (None, Some(error)) => {
+                // The database answered, so the pane shows its status rather than "no response".
+                if error.exit_code == Exit::Business {
+                    events.head(
+                        Status::Name(ERROR_STATUS.to_owned()),
+                        Vec::new(),
+                        timings(DURATION_TIMING, duration_ms),
+                        false,
+                    );
+                }
+                events.failure_with(statement_failure(error, &entry.file));
+            }
             (None, None) => {}
         }
     }
