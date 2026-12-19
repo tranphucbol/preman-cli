@@ -90,6 +90,7 @@ describe("a SQL request against the shop's SQLite file", () => {
     await shoot("sql-hold-preman-dark");
     await $("#sql-commit").click();
     await expect($("#sql-finished")).toHaveText("Committed.");
+    await expect($("#response-summary")).toHaveText(expect.stringContaining("COMMITTED"));
     await open("Orders By Merchant");
     await run();
     await expect($("#sql-rows [data-cell='0:1']")).toHaveText("shipped");

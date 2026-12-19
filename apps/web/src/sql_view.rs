@@ -10,7 +10,9 @@ use crate::bridge;
 use crate::controls::{Button, IconButton, Variant, hint};
 use crate::dom;
 use crate::icons::{self, ICON_SIZE, glyph};
+use crate::model::response::{SQL_COMMITTED, SQL_ROLLED_BACK};
 use crate::model::sql::{Cell, CellKind, GridColumn, Hold, OPEN_TRANSACTION, SqlGrid};
+use crate::session::SessionStore;
 use crate::virtual_rows::VirtualRows;
 
 const NO_ROWS: &str = "No rows match.";
@@ -42,7 +44,7 @@ enum Finishing {
 /// `body` is the engine's SQL result; `history` is set when the run is a past one, which has no
 /// transaction left to finish.
 #[component]
-pub fn SqlResultView(grid: SqlGrid, history: Option<i64>) -> Element {
+pub fn SqlResultView(grid: SqlGrid, run_id: String, history: Option<i64>) -> Element {
     let mut copied = use_signal(|| false);
     let mut selected = use_signal(|| None::<(usize, usize)>);
     let expanded = use_signal(HashSet::<String>::new);
@@ -94,7 +96,7 @@ pub fn SqlResultView(grid: SqlGrid, history: Option<i64>) -> Element {
     rsx! {
         div { id: "sql-result", class: "flex min-h-0 flex-1 flex-col",
             if let Some(hold) = held {
-                HoldBar { hold }
+                HoldBar { hold, run_id: run_id.clone() }
             }
             div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter text-xs",
                 span { id: "sql-summary", class: "text-ink tabular-nums", "{summary}" }
@@ -160,21 +162,30 @@ pub fn SqlResultView(grid: SqlGrid, history: Option<i64>) -> Element {
 
 /// The write the editor's Send left open, and the two ways to end it.
 #[component]
-fn HoldBar(hold: Hold) -> Element {
+fn HoldBar(hold: Hold, run_id: String) -> Element {
+    let mut runs = use_context::<SessionStore>().runs;
     let mut finishing = use_signal(|| Finishing::Waiting);
+    // The view is keyed by its body's handle, so the run it belongs to never changes under it.
+    let run_id = use_signal(|| run_id);
     let mut finish = move |commit: bool| {
         finishing.set(Finishing::Asking);
+        let run_id = run_id();
         spawn(async move {
             let answer = bridge::engine::<String>(EngineCall::SqlFinish {
                 hold_id: hold.id,
                 commit,
             })
             .await;
-            finishing.set(match answer {
-                Ok(ending) if ending == COMMITTED_ENDING => Finishing::Done(COMMITTED_NOTE.to_owned()),
-                Ok(_) => Finishing::Done(ROLLED_BACK_NOTE.to_owned()),
-                Err(error) => Finishing::Failed(error.message),
-            });
+            let (note, status) = match answer {
+                Ok(ending) if ending == COMMITTED_ENDING => (Finishing::Done(COMMITTED_NOTE.to_owned()), SQL_COMMITTED),
+                Ok(_) => (Finishing::Done(ROLLED_BACK_NOTE.to_owned()), SQL_ROLLED_BACK),
+                Err(error) => {
+                    finishing.set(Finishing::Failed(error.message));
+                    return;
+                }
+            };
+            runs.write().settle_status(&run_id, status);
+            finishing.set(note);
         });
     };
     let waiting = format!("Not saved yet. Rolls back after {} s unless you commit.", hold.seconds);

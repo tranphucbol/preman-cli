@@ -374,7 +374,7 @@ fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
     {
         return rsx! {
             for handle in std::iter::once(body.handle.clone()) {
-                SqlResultView { key: "{handle}", grid: grid.clone(), history }
+                SqlResultView { key: "{handle}", grid: grid.clone(), run_id: run.run_id.clone(), history }
             }
         };
     }
