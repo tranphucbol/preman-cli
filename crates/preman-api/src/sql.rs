@@ -250,6 +250,30 @@ fn connection_of(file: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// `text` laid out for the database the request at `at`, naming `connection`, reaches in
+/// `environment` (record 133). A target the engine cannot read is no reason to refuse: the query
+/// is then read as standard SQL, which is SQLite's reading.
+pub fn format_query(
+    root: &str,
+    text: &str,
+    connection: &str,
+    environment: Option<&str>,
+    at: Option<&str>,
+) -> Result<String, PremanError> {
+    let brand = target(root, connection, environment, at)
+        .ok()
+        .and_then(|target| target.brand);
+    format_for(text, brand)
+}
+
+/// `text` laid out for `brand`'s dialect, or as standard SQL when there is none.
+pub fn format_for(text: &str, brand: Option<&str>) -> Result<String, PremanError> {
+    let dialect = brand
+        .and_then(Brand::of_slug)
+        .map_or(Dialect::Sqlite, Dialect::of_brand);
+    preman_sql::format::format(text, dialect)
+}
+
 /// Commits or rolls back the transaction `hold_id` holds; the answer is how it ended.
 pub fn finish_transaction(hold_id: u64, commit: bool) -> Result<&'static str, PremanError> {
     Ok(preman_sql::finish_hold(hold_id, commit)?.name())
@@ -307,6 +331,16 @@ mod tests {
         assert_eq!(listed[2].brand, Some("tidb"));
         assert_eq!(listed[2].dialect, Some("mysql"));
         assert_eq!(listed[2].url, "{{warehouseUrl}}");
+    }
+
+    #[test]
+    fn given_a_connection_when_its_query_is_formatted_then_its_dialect_reads_it() {
+        let dir = workspace();
+        let query = "select id from t # why\nwhere id = 1";
+        let mysql = format_query(root(&dir), query, "orders_db", None, None).expect("mysql");
+        assert!(mysql.contains("# why"), "{mysql}");
+        let unknown = format_query(root(&dir), "select 1 from t", "nowhere", None, None);
+        assert_eq!(unknown.expect("standard"), "SELECT\n  1\nFROM\n  t");
     }
 
     #[test]

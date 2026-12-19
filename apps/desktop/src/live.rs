@@ -219,6 +219,16 @@ impl Live {
                     .and_then(|catalog| preman_api::sql::brands(host.root(), &catalog.nodes, environment.as_deref()))
                     .map_err(engine_error),
             ),
+            EngineCall::SqlFormat {
+                text,
+                connection,
+                environment,
+                at,
+            } => respond(
+                id,
+                preman_api::sql::format_query(host.root(), text, connection, environment.as_deref(), at.as_deref())
+                    .map_err(engine_error),
+            ),
             // The transaction is held by this engine process, which ran the statement.
             EngineCall::SqlFinish { hold_id, commit } => respond(
                 id,

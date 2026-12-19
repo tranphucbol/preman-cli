@@ -7,6 +7,7 @@
 
 pub mod bind;
 pub mod dialect;
+pub mod format;
 mod hold;
 mod mysql;
 mod postgres;

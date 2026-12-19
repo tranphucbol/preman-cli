@@ -653,6 +653,15 @@ pub enum EngineCall {
     SqlBrands {
         environment: Option<String>,
     },
+    /// `text`, a SQL request's query or the part of it selected, laid out for the database the
+    /// request at `at`, naming `connection`, reaches in `environment` (record 133). The answer is
+    /// the formatted text; an error says why the text was left as it is.
+    SqlFormat {
+        text: String,
+        connection: String,
+        environment: Option<String>,
+        at: Option<String>,
+    },
     /// Ends the transaction a SQL run from the editor left open: commits it when `commit`, rolls
     /// it back otherwise. The answer is the transaction as it ended, `"committed"` or
     /// `"rolled-back"`.

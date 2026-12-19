@@ -166,6 +166,11 @@ impl Engine {
             EngineCall::SqlBrands { .. } => {
                 EngineResponse::ok(id, &std::collections::BTreeMap::<String, Option<String>>::new())
             }
+            // Formatting reads no workspace, so the sample formats as the engine does.
+            EngineCall::SqlFormat { text, .. } => answer(
+                id,
+                preman_api::sql::format_for(&text, None).map_err(crate::live::engine_error),
+            ),
             // The sample holds no transaction: whatever it is asked, that is how it ended.
             EngineCall::SqlFinish { commit, .. } => {
                 EngineResponse::ok(id, &if commit { "committed" } else { "rolled-back" })

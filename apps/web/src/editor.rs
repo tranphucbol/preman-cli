@@ -35,6 +35,8 @@ pub struct EditorInit {
     pub remote_find: bool,
     /// Which text the engine checks it as; `None` asks nothing (record 123).
     pub check: Option<protocol::TextKind>,
+    /// Ask to lay the text out on the format key or a [`EditorCommand::Format`] (record 133).
+    pub format: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -73,6 +75,13 @@ pub enum EditorCommand {
         to: u32,
     },
     OpenFind,
+    /// The toolbar's Format: the same ask as the key, answered as an [`EditorEvent::FormatRequest`].
+    Format,
+    /// The answer to a [`EditorEvent::FormatRequest`]; `None` when the engine refused.
+    FormatResult {
+        serial: u32,
+        text: Option<String>,
+    },
     /// The answer to a [`EditorEvent::FindSearch`]; `None` when the search failed.
     FindResult {
         serial: u32,
@@ -127,6 +136,14 @@ pub struct FindReply {
     pub result: Option<FindTotals>,
 }
 
+/// The engine's answer to a [`EditorEvent::FormatRequest`], posted as
+/// [`EditorCommand::FormatResult`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatReply {
+    pub serial: u32,
+    pub text: Option<String>,
+}
+
 /// Where a clicked token is painted, in viewport pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 pub struct TokenRect {
@@ -172,6 +189,12 @@ pub enum EditorEvent {
     CheckRequest {
         serial: u32,
         doc: String,
+    },
+    /// The text to lay out, the selection or the whole document; answer with `serial` through
+    /// `format_reply`.
+    FormatRequest {
+        serial: u32,
+        text: String,
     },
 }
 
@@ -290,6 +313,11 @@ pub fn CodeEditor(
     find_requests: ReadSignal<u32>,
     #[props(default)] reveal: ReadSignal<Option<Reveal>>,
     #[props(default)] find_reply: ReadSignal<Option<FindReply>>,
+    /// Lay the text out on the format key; each change of `format_requests` asks the same.
+    #[props(default)]
+    format: bool,
+    #[props(default)] format_requests: ReadSignal<u32>,
+    #[props(default)] format_reply: ReadSignal<Option<FormatReply>>,
     on_event: EventHandler<EditorEvent>,
     #[props(default)] class: String,
 ) -> Element {
@@ -327,7 +355,7 @@ pub fn CodeEditor(
     }
 
     let config = format!(
-        "{}|{gutter}|{token_clicks}|{edges}|{remote_find}|{}|{placeholder}",
+        "{}|{gutter}|{token_clicks}|{edges}|{remote_find}|{format}|{}|{placeholder}",
         language.as_str(),
         check.map_or("", text_kind_name)
     );
@@ -349,6 +377,7 @@ pub fn CodeEditor(
                 edges,
                 remote_find,
                 check,
+                format,
             };
             let Ok(init) = crate::bridge::to_js(&init) else {
                 return;
@@ -490,6 +519,22 @@ pub fn CodeEditor(
         });
     }
     {
+        let post = post.clone();
+        use_effect(move || {
+            if format_requests() != 0 {
+                post(EditorCommand::Format);
+            }
+        });
+    }
+    {
+        let post = post.clone();
+        use_effect(move || {
+            if let Some(FormatReply { serial, text }) = format_reply() {
+                post(EditorCommand::FormatResult { serial, text });
+            }
+        });
+    }
+    {
         let slot = slot.clone();
         use_drop(move || {
             slot.borrow_mut().take();
@@ -531,6 +576,18 @@ mod tests {
         );
         assert_eq!(json(EditorCommand::Focus), r#"{"type":"focus"}"#);
         assert_eq!(json(EditorCommand::OpenFind), r#"{"type":"openFind"}"#);
+        assert_eq!(json(EditorCommand::Format), r#"{"type":"format"}"#);
+        assert_eq!(
+            json(EditorCommand::FormatResult {
+                serial: 2,
+                text: Some("SELECT\n  1".into()),
+            }),
+            r#"{"type":"formatResult","serial":2,"text":"SELECT\n  1"}"#
+        );
+        assert_eq!(
+            json(EditorCommand::FormatResult { serial: 3, text: None }),
+            r#"{"type":"formatResult","serial":3,"text":null}"#
+        );
         assert_eq!(
             json(EditorCommand::Reveal { from: 1, to: 4 }),
             r#"{"type":"reveal","from":1,"to":4}"#
@@ -624,10 +681,11 @@ mod tests {
             edges: false,
             remote_find: false,
             check: Some(protocol::TextKind::GrpcMessage),
+            format: false,
         };
         assert_eq!(
             serde_json::to_string(&init).unwrap_or_default(),
-            r#"{"doc":"{}","variant":"dark","readOnly":false,"language":"json-template","gutter":true,"placeholder":"","tokenClicks":true,"edges":false,"remoteFind":false,"check":"grpc-message"}"#
+            r#"{"doc":"{}","variant":"dark","readOnly":false,"language":"json-template","gutter":true,"placeholder":"","tokenClicks":true,"edges":false,"remoteFind":false,"check":"grpc-message","format":false}"#
         );
         assert_eq!(
             json(EditorCommand::CheckResult {
@@ -688,6 +746,13 @@ mod tests {
         assert_eq!(
             event(r#"{"type":"findStep","index":0}"#),
             Some(EditorEvent::FindStep { index: 0 })
+        );
+        assert_eq!(
+            event(r#"{"type":"formatRequest","serial":1,"text":"select 1"}"#),
+            Some(EditorEvent::FormatRequest {
+                serial: 1,
+                text: "select 1".into()
+            })
         );
         assert_eq!(
             event(r#"{"type":"checkRequest","serial":1,"doc":"{"}"#),

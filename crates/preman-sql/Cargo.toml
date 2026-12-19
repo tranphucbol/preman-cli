@@ -25,6 +25,9 @@ tokio-postgres = { version = "0.7", default-features = false, features = ["runti
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 # The version and features preman-history already builds: one SQLite in the workspace.
 rusqlite = { version = "0.43", features = ["bundled"] }
+# Lays a query out for the Format button (record 133); preman checks what it printed before
+# keeping it.
+sqlformat = { version = "0.5", default-features = false }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -7,14 +7,16 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use futures_util::FutureExt;
 use protocol::{EngineCall, SqlConnection, SqlTarget};
 use serde_json::Value;
 
 use crate::body_preview::NO_ENVIRONMENT_LABEL;
 use crate::brand::{UNKNOWN_GLYPH, brand, brand_class, brand_glyph};
 use crate::bridge;
-use crate::controls::{Button, Field, IconButton, Labelled, Switch, Variant};
-use crate::editor::{CodeEditor, EditorEvent};
+use crate::controls::{Button, CopyButton, CopyRead, Field, IconButton, Labelled, Switch, Variant};
+use crate::dom;
+use crate::editor::{self, CodeEditor, EditorEvent, FormatReply};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::body::CodeLanguage;
 use crate::model::kafka::{number_or_text, text_or_absent};
@@ -26,7 +28,7 @@ use crate::model::sql::{
 };
 use crate::model::tabs::{SubTab, SubTabEntry};
 use crate::request_editor::{SAVE_LABEL, SAVED_LABEL, apply};
-use crate::session::SessionStore;
+use crate::session::{Failure, SessionStore};
 use crate::shell::AppearanceStore;
 use crate::token_box::session_environment;
 use crate::workspace::WorkspaceStore;
@@ -63,6 +65,9 @@ const UNKNOWN_DIALECT: &str = "SQL";
 const NOT_SET: &str = "Not set";
 const READING_TARGET: &str = "Reading the connection";
 const HEADING: &str = "text-xs font-medium text-ink";
+const QUERY_HEADING: &str = "Query";
+const FORMAT_LABEL: &str = "Format (⇧⌥F)";
+const COPY_QUERY_LABEL: &str = "Copy query";
 const NOTE: &str = "text-2xs text-ink-faint";
 const WRITES_TITLE: &str = "Allow writes";
 const WRITES_DETAIL: &str =
@@ -383,23 +388,78 @@ fn brand_label(slug: Option<&str>) -> &'static str {
 #[component]
 pub fn SqlQueryPane(node_id: String, data: Value) -> Element {
     let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
     let store = use_context::<AppearanceStore>();
     let variant = use_memo(move || (store.preferences)().theme().variant);
+    let mut format_requests = use_signal(|| 0u32);
+    let mut format_reply = use_signal(|| None::<FormatReply>);
     let query = read_query(&data);
+    let connection = read_connection(&data);
     let current = query.clone();
+    let read: CopyRead = {
+        let node_id = node_id.clone();
+        Callback::new(move |()| {
+            let node_id = node_id.clone();
+            async move {
+                editor::flush();
+                dom::sleep(0).await;
+                let data = workspace.tabs.peek().get(&node_id)?.data()?;
+                Some(read_query(&data))
+            }
+            .boxed_local()
+        })
+    };
     rsx! {
         div { id: "sql-query", class: "flex min-h-0 flex-1 flex-col",
+            div { class: "flex h-tab shrink-0 items-center gap-2 border-b border-line px-gutter",
+                span { class: NOTE, "{QUERY_HEADING}" }
+                div { class: "ml-auto flex shrink-0 items-center gap-1",
+                    IconButton {
+                        id: "sql-format",
+                        label: FORMAT_LABEL,
+                        onclick: move |_| format_requests += 1,
+                        {glyph(icons::FORMAT, ICON_SIZE, "")}
+                    }
+                    CopyButton { label: COPY_QUERY_LABEL, read }
+                }
+            }
             CodeEditor {
                 doc: query,
                 variant,
                 language: CodeLanguage::Sql,
                 placeholder: QUERY_PLACEHOLDER,
-                on_event: move |event: EditorEvent| {
-                    if let EditorEvent::Commit { doc } = event
-                        && doc != current
-                    {
+                format: true,
+                format_requests,
+                format_reply,
+                on_event: move |event: EditorEvent| match event {
+                    EditorEvent::Commit { doc } if doc != current => {
                         apply(workspace, &node_id, vec![edit_query(&doc)]);
                     }
+                    EditorEvent::FormatRequest { serial, text } => {
+                        let call = EngineCall::SqlFormat {
+                            text,
+                            connection: connection.clone(),
+                            environment: session_environment(session),
+                            at: Some(node_id.clone()),
+                        };
+                        let node_id = node_id.clone();
+                        spawn(async move {
+                            let text = match bridge::engine::<String>(call).await {
+                                Ok(text) => Some(text),
+                                Err(error) => {
+                                    session.fail_on(&node_id, Failure {
+                                        message: error.message,
+                                        details: error.details,
+                                        source: None,
+                                        request: None,
+                                    });
+                                    None
+                                }
+                            };
+                            format_reply.set(Some(FormatReply { serial, text }));
+                        });
+                    }
+                    _ => {}
                 },
             }
         }
