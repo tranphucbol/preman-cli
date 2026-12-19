@@ -689,7 +689,9 @@ fn givenCliRun_whenNoSinkPassed_thenOutcomeIsByteIdenticalToBefore() {
     assert_eq!(plain.protocol(), "http");
     let body = |outcome: &preman_runner::RunOutcome| match outcome {
         preman_runner::RunOutcome::Http(http) => Some(http.invoke.body.clone()),
-        preman_runner::RunOutcome::Grpc(_) | preman_runner::RunOutcome::Kafka(_) => None,
+        preman_runner::RunOutcome::Grpc(_)
+        | preman_runner::RunOutcome::Kafka(_)
+        | preman_runner::RunOutcome::Sql(_) => None,
     };
     assert_eq!(body(&plain), body(seen));
 }
@@ -1030,7 +1032,9 @@ fn http_body(result: &RunSelectionResult) -> Value {
         preman_runner::RunOutcome::Http(http) => {
             serde_json::from_str(&http.invoke.body).expect("a JSON body")
         }
-        preman_runner::RunOutcome::Grpc(_) | preman_runner::RunOutcome::Kafka(_) => {
+        preman_runner::RunOutcome::Grpc(_)
+        | preman_runner::RunOutcome::Kafka(_)
+        | preman_runner::RunOutcome::Sql(_) => {
             panic!("not an HTTP outcome")
         }
     }

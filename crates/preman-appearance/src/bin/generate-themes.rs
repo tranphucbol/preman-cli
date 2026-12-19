@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use appearance::palettes::{convert_all, generated_file, palette_dir, render};
 
 const CHECK_FLAG: &str = "--check";
-const METHOD_COLOURS: usize = 7;
+const METHOD_COLOURS: usize = 8;
 
 fn main() -> ExitCode {
     let check = std::env::args().any(|arg| arg == CHECK_FLAG);

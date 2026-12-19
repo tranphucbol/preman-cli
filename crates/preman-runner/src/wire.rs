@@ -130,6 +130,14 @@ pub enum SentRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         read: Option<serde_json::Value>,
     },
+    /// What a SQL request ran (record 131): the connection's name, its url with the password
+    /// masked, the statement as the server received it and the parameters bound to it.
+    Sql {
+        connection: String,
+        url: String,
+        query: String,
+        params: Vec<serde_json::Value>,
+    },
 }
 
 /// `response-head` without its addressing and its `streaming` flag: what the pane keeps.

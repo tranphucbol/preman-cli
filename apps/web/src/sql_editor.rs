@@ -1,0 +1,350 @@
+//! A SQL request's editor (record 131): the connection it runs on, the query, and how much it may
+//! read and change.
+//!
+//! Every edit goes through the tab's field edits like any other request's, so the YAML keeps every
+//! byte the editor did not touch (record 069).
+
+use dioxus::prelude::*;
+use protocol::{EngineCall, SqlConnection};
+use serde_json::Value;
+
+use crate::bridge;
+use crate::controls::{Button, Field, IconButton, Labelled, Switch, Variant};
+use crate::editor::{CodeEditor, EditorEvent};
+use crate::icons::{self, ICON_SIZE, glyph};
+use crate::method::SQL_CLASS;
+use crate::model::body::CodeLanguage;
+use crate::model::kafka::{number_or_text, text_or_absent};
+use crate::model::request::edit;
+use crate::model::sql::{
+    DEFAULT_ROW_LIMIT, DEFAULT_TIMEOUT_MS, QUERY_TIMEOUT_MS, ROW_LIMIT, SCHEMA, dialect_label, dialect_of,
+    edit_connection, edit_mutations, edit_query, read_connection, read_mutations, read_query, read_setting,
+    setting_path,
+};
+use crate::model::tabs::{SubTab, SubTabEntry};
+use crate::request_editor::{SAVE_LABEL, SAVED_LABEL, apply};
+use crate::session::SessionStore;
+use crate::shell::AppearanceStore;
+use crate::workspace::WorkspaceStore;
+
+pub const SQL_SUB_TABS: [SubTabEntry; 4] = [
+    SubTabEntry {
+        id: SubTab::Body,
+        label: "Query",
+    },
+    SubTabEntry {
+        id: SubTab::Scripts,
+        label: "Scripts",
+    },
+    SubTabEntry {
+        id: SubTab::Settings,
+        label: "Settings",
+    },
+    SubTabEntry {
+        id: SubTab::Yaml,
+        label: "YAML",
+    },
+];
+
+const CONNECTION_PLACEHOLDER: &str = "orders_db";
+const QUERY_PLACEHOLDER: &str = "SELECT * FROM orders WHERE id = {{orderId}}";
+const RUN_LABEL: &str = "Run";
+const CANCEL_LABEL: &str = "Cancel";
+const PICK_CONNECTION_LABEL: &str = "Pick a connection";
+const LISTING: &str = "Reading .postman/connections.yaml";
+const NO_CONNECTIONS: &str = "No connections yet. Add one to .postman/connections.yaml with a url.";
+const UNKNOWN_DIALECT: &str = "SQL";
+const HEADING: &str = "text-xs font-medium text-ink";
+const NOTE: &str = "text-2xs text-ink-faint";
+const WRITES_TITLE: &str = "Allow writes";
+const WRITES_DETAIL: &str =
+    "A statement that changes data runs in a transaction you commit or roll back. Off, the server refuses it.";
+const ROW_LIMIT_HINT: &str = "Rows past this are cut, and the result says so. 0 keeps every row.";
+const TIMEOUT_HINT: &str = "The server stops the statement after this. 0 waits forever.";
+const SCHEMA_HINT: &str = "Postgres only: where unqualified names resolve.";
+
+/// What listing the connections came to.
+#[derive(Clone, PartialEq)]
+enum Listing {
+    Asking,
+    Listed(Vec<SqlConnection>),
+    Failed(String),
+}
+
+/// The bar over a SQL request: the dialect, the connection and Run.
+#[component]
+pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let session = use_context::<SessionStore>();
+    let running = session.runs.read().running_for(&node_id).map(|run| run.run_id.clone());
+    let connection = read_connection(&data);
+    let mut listing = use_signal(|| Listing::Asking);
+    let mut picking = use_signal(|| false);
+    let mut ask = move || {
+        listing.set(Listing::Asking);
+        spawn(async move {
+            let answer = bridge::engine::<Vec<SqlConnection>>(EngineCall::SqlConnections).await;
+            listing.set(match answer {
+                Ok(connections) => Listing::Listed(connections),
+                Err(error) => Listing::Failed(error.message),
+            });
+        });
+    };
+    use_hook(ask);
+    let dialect = match &*listing.read() {
+        Listing::Listed(connections) => dialect_of(connections, &connection).map(dialect_label),
+        _ => None,
+    }
+    .unwrap_or(UNKNOWN_DIALECT);
+    rsx! {
+        div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
+            "data-alert-anchor": "",
+            span {
+                id: "sql-dialect",
+                class: "flex h-control shrink-0 items-center px-1.5 font-mono text-xs font-medium {SQL_CLASS}",
+                "{dialect}"
+            }
+            div { class: "relative flex min-w-0 flex-1 items-center gap-1",
+                div { class: "min-w-0 flex-1",
+                    Field {
+                        id: "sql-connection",
+                        value: connection.clone(),
+                        placeholder: CONNECTION_PLACEHOLDER,
+                        label: "Connection",
+                        mono: true,
+                        on_commit: {
+                            let node_id = node_id.clone();
+                            let current = connection.clone();
+                            move |typed: String| {
+                                if typed != current {
+                                    apply(workspace, &node_id, vec![edit_connection(&typed)]);
+                                }
+                            }
+                        },
+                    }
+                }
+                IconButton {
+                    id: "sql-connections",
+                    label: PICK_CONNECTION_LABEL,
+                    active: picking(),
+                    onclick: move |_| {
+                        if !*picking.peek() {
+                            ask();
+                        }
+                        picking.toggle();
+                    },
+                    {glyph(icons::CARET_DOWN, ICON_SIZE, "")}
+                }
+                if picking() {
+                    div { class: "fixed inset-0 z-menu", onclick: move |_| picking.set(false) }
+                    div {
+                        id: "sql-connection-list",
+                        role: "listbox",
+                        "aria-label": PICK_CONNECTION_LABEL,
+                        class: "surface-enter absolute top-full right-0 z-menu mt-1 flex max-h-80 w-96 flex-col overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover",
+                        onkeydown: move |event| {
+                            if event.key() == Key::Escape {
+                                picking.set(false);
+                            }
+                        },
+                        match listing() {
+                            Listing::Asking => rsx! { p { class: "px-2 py-1.5 {NOTE}", "{LISTING}" } },
+                            Listing::Failed(message) => rsx! {
+                                p { id: "sql-connections-failed", class: "px-2 py-1.5 text-2xs text-danger", "{message}" }
+                            },
+                            Listing::Listed(connections) if connections.is_empty() => rsx! {
+                                p { class: "px-2 py-1.5 {NOTE}", "{NO_CONNECTIONS}" }
+                            },
+                            Listing::Listed(connections) => rsx! {
+                                for listed in connections {
+                                    button {
+                                        key: "{listed.name}",
+                                        r#type: "button",
+                                        role: "option",
+                                        "aria-selected": "{listed.name == connection}",
+                                        "data-connection": "{listed.name}",
+                                        title: "{listed.url}",
+                                        class: "flex w-full flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left hover:bg-hover aria-selected:bg-selected",
+                                        onclick: {
+                                            let node_id = node_id.clone();
+                                            let name = listed.name.clone();
+                                            move |_| {
+                                                apply(workspace, &node_id, vec![edit_connection(&name)]);
+                                                picking.set(false);
+                                            }
+                                        },
+                                        span { class: "flex items-center gap-2",
+                                            span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink", "{listed.name}" }
+                                            span { class: "shrink-0 font-mono text-2xs {SQL_CLASS}",
+                                                "{listed.dialect.as_deref().map(dialect_label).unwrap_or(UNKNOWN_DIALECT)}"
+                                            }
+                                        }
+                                        if let Some(label) = &listed.label {
+                                            span { class: "truncate text-2xs text-ink-dim", "{label}" }
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+            if let Some(run_id) = running {
+                Button {
+                    id: "request-cancel",
+                    variant: Variant::Danger,
+                    onclick: move |_| session.cancel(&run_id),
+                    {icons::cancel()}
+                    "{CANCEL_LABEL}"
+                }
+            } else {
+                Button {
+                    id: "request-send",
+                    variant: Variant::Primary,
+                    // From the editor, so a write waits for Commit or Roll back instead of
+                    // rolling back by itself.
+                    onclick: {
+                        let node_id = node_id.clone();
+                        move |_| session.send_from_editor(workspace, &node_id)
+                    },
+                    {icons::send()}
+                    "{RUN_LABEL}"
+                }
+            }
+            IconButton {
+                id: "request-save",
+                label: if dirty { SAVE_LABEL } else { SAVED_LABEL },
+                disabled: !dirty,
+                onclick: {
+                    let node_id = node_id.clone();
+                    move |_| session.save(workspace, &node_id)
+                },
+                {glyph(icons::SAVE, ICON_SIZE, "")}
+            }
+        }
+    }
+}
+
+/// The statement, in the SQL editor with the workspace's variables.
+#[component]
+pub fn SqlQueryPane(node_id: String, data: Value) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let store = use_context::<AppearanceStore>();
+    let variant = use_memo(move || (store.preferences)().theme().variant);
+    let query = read_query(&data);
+    let current = query.clone();
+    rsx! {
+        div { id: "sql-query", class: "flex min-h-0 flex-1 flex-col",
+            CodeEditor {
+                doc: query,
+                variant,
+                language: CodeLanguage::Sql,
+                placeholder: QUERY_PLACEHOLDER,
+                on_event: move |event: EditorEvent| {
+                    if let EditorEvent::Commit { doc } = event
+                        && doc != current
+                    {
+                        apply(workspace, &node_id, vec![edit_query(&doc)]);
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// The request's `settings`: writes, the row limit, the timeout and the Postgres schema.
+#[component]
+pub fn SqlSettings(node_id: String, data: Value) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let writes = read_mutations(&data);
+    rsx! {
+        div { id: "sql-settings", class: "flex flex-col gap-3",
+            h3 { class: HEADING, "Statement" }
+            Switch {
+                id: "sql-writes",
+                title: WRITES_TITLE,
+                detail: WRITES_DETAIL,
+                checked: writes,
+                on_change: {
+                    let node_id = node_id.clone();
+                    move |on: bool| {
+                        if on != writes {
+                            apply(workspace, &node_id, vec![edit_mutations(on)]);
+                        }
+                    }
+                },
+            }
+            div { class: "flex flex-wrap items-start gap-3",
+                div { class: "w-40",
+                    SettingField {
+                        node_id: node_id.clone(),
+                        id: "sql-row-limit",
+                        label: "Row limit",
+                        hint: ROW_LIMIT_HINT,
+                        value: read_setting(&data, ROW_LIMIT),
+                        placeholder: DEFAULT_ROW_LIMIT,
+                        key_name: ROW_LIMIT,
+                        number: true,
+                    }
+                }
+                div { class: "w-40",
+                    SettingField {
+                        node_id: node_id.clone(),
+                        id: "sql-timeout",
+                        label: "Timeout (ms)",
+                        hint: TIMEOUT_HINT,
+                        value: read_setting(&data, QUERY_TIMEOUT_MS),
+                        placeholder: DEFAULT_TIMEOUT_MS,
+                        key_name: QUERY_TIMEOUT_MS,
+                        number: true,
+                    }
+                }
+                div { class: "w-56",
+                    SettingField {
+                        node_id: node_id.clone(),
+                        id: "sql-schema",
+                        label: "Schema",
+                        hint: SCHEMA_HINT,
+                        value: read_setting(&data, SCHEMA),
+                        placeholder: "public",
+                        key_name: SCHEMA,
+                        number: false,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One key of `settings`, taken away when emptied so the engine's default applies.
+#[component]
+fn SettingField(
+    node_id: String,
+    id: &'static str,
+    label: &'static str,
+    hint: &'static str,
+    value: String,
+    placeholder: &'static str,
+    key_name: &'static str,
+    number: bool,
+) -> Element {
+    let workspace = use_context::<WorkspaceStore>();
+    let current = value.clone();
+    rsx! {
+        Labelled { label, id, hint: hint.to_owned(),
+            Field {
+                id,
+                value,
+                placeholder,
+                label,
+                mono: true,
+                on_commit: move |typed: String| {
+                    if typed != current {
+                        let next = if number { number_or_text(&typed) } else { text_or_absent(&typed) };
+                        apply(workspace, &node_id, vec![edit(setting_path(key_name), next)]);
+                    }
+                },
+            }
+        }
+    }
+}

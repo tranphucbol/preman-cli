@@ -44,6 +44,7 @@ pub mod select;
 pub mod selection;
 pub mod spec_check;
 pub mod specs;
+pub mod sql;
 pub mod text_check;
 pub mod variables;
 pub mod watch;

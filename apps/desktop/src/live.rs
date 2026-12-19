@@ -199,6 +199,15 @@ impl Live {
                     .map_err(engine_error),
             ),
             EngineCall::FlowKinds => respond(id, Ok::<_, EngineError>(crate::flows::kinds())),
+            EngineCall::SqlConnections => respond(
+                id,
+                preman_api::sql::list_connections(host.root()).map_err(engine_error),
+            ),
+            // The transaction is held by this engine process, which ran the statement.
+            EngineCall::SqlFinish { hold_id, commit } => respond(
+                id,
+                preman_api::sql::finish_transaction(*hold_id, *commit).map_err(engine_error),
+            ),
             EngineCall::FlowSchemaFromExample { json } => respond(id, crate::flows::schema_from_example(json)),
             EngineCall::FlowScriptsWrite { flow, value } => {
                 respond(id, crate::flows::set_scripts_write(host.root(), flow, *value))
@@ -607,7 +616,7 @@ pub(crate) mod tests {
     /// `scripts/record-host-protos.ts`: Electron's host on the same fixture.
     const HOST_PROTOS: &str = include_str!("testdata/host-protos.json");
     const RECORDED_KINDS: &str = "supported kinds: grpc-request, http-request";
-    const RUNNABLE_KINDS_NOW: &str = "supported kinds: grpc-request, http-request, kafka-request";
+    const RUNNABLE_KINDS_NOW: &str = "supported kinds: grpc-request, http-request, kafka-request, sql-request";
 
     /// The golden file's placeholders put back, or put in: the copy's root, this checkout, the
     /// shared root, and every `{{$guid}}` value.

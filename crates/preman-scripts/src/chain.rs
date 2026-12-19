@@ -10,6 +10,7 @@ pub enum Protocol {
     Grpc,
     Http,
     Kafka,
+    Sql,
 }
 
 impl Protocol {
@@ -18,6 +19,7 @@ impl Protocol {
             Self::Grpc => "grpc",
             Self::Http => "http",
             Self::Kafka => "kafka",
+            Self::Sql => "sql",
         }
     }
 }
@@ -70,8 +72,8 @@ pub const KAFKA_CONSUME_POST_SCRIPT_TYPES: [&str; 5] = [
 pub const KAFKA_MESSAGE_SCRIPT_TYPE: &str = "onincomingmessage";
 
 const SCRIPT_SCOPE_SEPARATOR: char = ':';
-/// The prefixes the unrecognised-prefix warning lists. `kafka` is accepted beside them but left
-/// out of that text, which predates it and stays byte for byte (record 065).
+/// The prefixes the unrecognised-prefix warning lists. `kafka` and `sql` are accepted beside them
+/// but left out of that text, which predates it and stays byte for byte (record 065).
 const SCRIPT_PROTOCOL_PREFIXES: [Protocol; 2] = [Protocol::Grpc, Protocol::Http];
 
 /// `KNOWN_SCRIPT_TYPES`, in the order the TypeScript set iterates.
@@ -205,6 +207,7 @@ fn classify(
         return classify_event(script, origin, event, protocol, mode);
     };
     if prefix != Protocol::Kafka.as_str()
+        && prefix != Protocol::Sql.as_str()
         && !SCRIPT_PROTOCOL_PREFIXES
             .iter()
             .any(|p| p.as_str() == prefix)

@@ -27,11 +27,13 @@ use crate::model::response::{
     test_totals, tone_class, tone_tag_class, waited_ms, warning_headline,
 };
 use crate::model::runs::{RequestRun, RequestStatus};
+use crate::model::sql::{SQL_CONTENT_TYPE, SqlGrid};
 use crate::model::stream::{frame_tally, message_tally, stream_content_type};
 use crate::open_file::OpenFileButton;
 use crate::past_responses::{PastPicker, use_past_responses};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
+use crate::sql_view::SqlResultView;
 use crate::stream_viewer::StreamViewer;
 use crate::workspace::WorkspaceStore;
 
@@ -64,6 +66,7 @@ const NOTHING_SENT: &str = "Nothing was sent.";
 const NOT_SENT: &str = "Not sent";
 const NO_CONSOLE_HINT: &str = "The scripts logged nothing.";
 const KAFKA_BODY_LABEL: &str = "Records";
+const SQL_BODY_LABEL: &str = "Rows";
 const SOLE_REQUEST: usize = 1;
 const PART_TAG: &str = "shrink-0 rounded-sm px-1.5 py-px font-mono text-2xs";
 const PANE: &str = "flex min-h-0 flex-1 flex-col focus:outline-none";
@@ -233,9 +236,12 @@ pub fn ResponseView(
     }
     let has_console = !console.is_empty();
     let kafka = run.kafka.is_some() || matches!(run.sent, Some(SentRequest::Kafka { .. }));
+    let sql = matches!(run.sent, Some(SentRequest::Sql { .. }));
+    // A database answers with rows, not headers or cookies.
+    let headless = kafka || sql;
     let current = match tab() {
         ResponseTab::Console if !has_console => ResponseTab::Body,
-        ResponseTab::Headers | ResponseTab::Cookies if kafka => ResponseTab::Body,
+        ResponseTab::Headers | ResponseTab::Cookies if headless => ResponseTab::Body,
         picked => picked,
     };
     rsx! {
@@ -255,8 +261,12 @@ pub fn ResponseView(
                     for (each , label) in TABS
                         .into_iter()
                         .filter(|(each, _)| has_console || *each != ResponseTab::Console)
-                        .filter(|(each, _)| !kafka || !matches!(each, ResponseTab::Headers | ResponseTab::Cookies))
-                        .map(|(each, label)| (each, if kafka && each == ResponseTab::Body { KAFKA_BODY_LABEL } else { label }))
+                        .filter(|(each, _)| !headless || !matches!(each, ResponseTab::Headers | ResponseTab::Cookies))
+                        .map(|(each, label)| (each, match each {
+                            ResponseTab::Body if kafka => KAFKA_BODY_LABEL,
+                            ResponseTab::Body if sql => SQL_BODY_LABEL,
+                            _ => label,
+                        }))
                     {
                         TabTrigger {
                             key: "{label}",
@@ -353,6 +363,19 @@ fn body(run: &RequestRun, running: bool, history: Option<i64>) -> Element {
         && !body.truncated
     {
         return rsx! { ProducerResult { node_id: run.node_id.clone(), body: body.preview.clone() } };
+    }
+    // A preview cut short is not whole JSON, so a very wide result falls back to the viewer,
+    // which windows the whole body.
+    if let Some(body) = &run.body
+        && !body.truncated
+        && body.content_type.as_deref() == Some(SQL_CONTENT_TYPE)
+        && let Some(grid) = SqlGrid::parse(&body.preview)
+    {
+        return rsx! {
+            for handle in std::iter::once(body.handle.clone()) {
+                SqlResultView { key: "{handle}", grid: grid.clone(), history }
+            }
+        };
     }
     match &run.body {
         None => hint(if running { RUNNING_HINT } else { NO_BODY_HINT }),
@@ -620,6 +643,12 @@ fn sent_text(sent: Option<&SentRequest>) -> String {
     let payload = match sent {
         SentRequest::Grpc { message, .. } => message.clone(),
         SentRequest::Kafka { messages, read, .. } => crate::model::history::kafka_sent(messages, read.as_ref()),
+        SentRequest::Sql {
+            connection,
+            query,
+            params,
+            ..
+        } => serde_json::json!({ "connection": connection, "query": query, "params": params }),
         SentRequest::Http {
             method,
             url,

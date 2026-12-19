@@ -267,6 +267,9 @@ fn CallDetail(request: RequestRun) -> Element {
             HeaderPairs::new(),
             stringify_pretty(&crate::model::history::kafka_sent(messages, read.as_ref())),
         ),
+        Some(SentRequest::Sql { query, params, .. }) => {
+            ("Bound values", crate::model::history::sql_params(params), query.clone())
+        }
         None => ("Request headers", HeaderPairs::new(), String::new()),
     };
     let response_headers = request

@@ -18,6 +18,7 @@
 
 pub mod atomic;
 pub mod collections;
+pub mod connections;
 pub mod definitions;
 pub mod discover;
 pub mod environments;

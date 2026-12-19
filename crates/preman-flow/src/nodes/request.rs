@@ -394,6 +394,14 @@ impl RequestNode {
                     "tests": tests,
                 })
             }
+            // The body is the rows, as the request's own scripts saw them.
+            RunOutcome::Sql(sql) => json!({
+                "status": sql.status(),
+                "headers": {},
+                "body": sql.records(),
+                "time": sql.duration_ms,
+                "tests": tests,
+            }),
         })
     }
 }
@@ -419,6 +427,10 @@ fn failure_message(outcome: &RunOutcome) -> String {
             None => format!("{} {}", grpc.invoke.code_name, grpc.invoke.message),
         },
         RunOutcome::Kafka(kafka) => kafka
+            .failure
+            .as_ref()
+            .map_or_else(String::new, |failure| failure.message.clone()),
+        RunOutcome::Sql(sql) => sql
             .failure
             .as_ref()
             .map_or_else(String::new, |failure| failure.message.clone()),

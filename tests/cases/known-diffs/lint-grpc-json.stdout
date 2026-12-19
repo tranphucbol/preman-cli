@@ -11,7 +11,7 @@
           "severity": "warning",
           "field": "$kind",
           "message": "websocket-request is not a kind preman can run yet; it is skipped",
-          "remedy": "supported kinds: grpc-request, http-request, kafka-request"
+          "remedy": "supported kinds: grpc-request, http-request, kafka-request, sql-request"
         }
       ]
     },

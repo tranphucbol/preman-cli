@@ -37,6 +37,8 @@ pub mod runner;
 pub mod schema_override;
 #[cfg(feature = "engine")]
 mod scripts;
+#[cfg(feature = "engine")]
+mod sql;
 pub mod wire;
 
 #[cfg(feature = "engine")]
@@ -50,7 +52,7 @@ pub use grpc_stream::{StreamMessage, StreamPort};
 #[cfg(feature = "engine")]
 pub use outcome::{
     BailReason, ErrorInfo, GroupRunItem, GroupRunOutcome, GrpcCallHeading, GrpcRunOutcome,
-    GrpcStreamOutcome, HttpRunOutcome, ItemStatus, RunOutcome, RunReport,
+    GrpcStreamOutcome, HttpRunOutcome, ItemStatus, RunOutcome, RunReport, SqlRunOutcome,
 };
 #[cfg(feature = "engine")]
 pub use preman_api::select::{FAIL_ON_AMBIGUITY, FailOnAmbiguity, SelectionPort};
@@ -65,7 +67,7 @@ pub use preman_http::transport::AbortSignal;
 #[cfg(feature = "engine")]
 pub use run::{
     RunDraft, RunPorts, RunSelectionArgs, RunSelectionResult, RunThread, ServerReflection,
-    kafka_topics, reflect_methods, reflected_message_shape, reflected_message_skeleton,
+    SqlWrites, kafka_topics, reflect_methods, reflected_message_shape, reflected_message_skeleton,
     run_selection,
 };
 #[cfg(feature = "engine")]

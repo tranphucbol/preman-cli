@@ -195,9 +195,10 @@ mod tests {
     #[test]
     fn given_default_preferences_when_declared_then_every_token_is_set() {
         let all = preference_declarations(preman_dark(), &Appearance::default());
-        assert_eq!(all.len(), 21 + 1 + 11 + 36 + 4 + 8 + 10 + 3);
+        assert_eq!(all.len(), 21 + 2 + 11 + 36 + 4 + 8 + 10 + 3);
         assert_eq!(value(&all, "--color-canvas"), Some("#0e1016"));
         assert_eq!(value(&all, "--color-method-kafka"), Some("#f2a56b"));
+        assert_eq!(value(&all, "--color-method-sql"), Some("#b8d86b"));
         assert_eq!(value(&all, "--syntax-template"), Some("#ff92d0"));
         assert_eq!(value(&all, "color-scheme"), Some("dark"));
         assert_eq!(value(&all, "--text-sm"), Some("13.5px"));

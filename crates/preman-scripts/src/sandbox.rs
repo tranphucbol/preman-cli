@@ -120,6 +120,16 @@ pub enum ScriptResponse {
         body: Arc<str>,
         read: ReadCounts,
     },
+    /// What a SQL statement returned (record 131): `records` are the rows as objects, what
+    /// `pm.response.json()` is; `result` is the body the window shows, columns and rows as arrays.
+    Sql {
+        code: i64,
+        code_name: String,
+        message: String,
+        duration_ms: u64,
+        records: Vec<serde_json::Value>,
+        result: serde_json::Value,
+    },
 }
 
 /// How a read's records came to its body: `pm.response.read`.
@@ -1185,6 +1195,8 @@ struct ResponseConfig<'a> {
     response_size: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     messages: Option<&'a [serde_json::Value]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sql: Option<&'a serde_json::Value>,
 }
 
 /// A produce's records, or a read's body spliced into the config as the JSON it already is.
@@ -1222,6 +1234,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 read: None,
                 response_size: None,
                 messages: messages.as_deref(),
+                sql: None,
             },
             ScriptResponse::Http {
                 code,
@@ -1245,6 +1258,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 read: None,
                 response_size: None,
                 messages: None,
+                sql: None,
             },
             ScriptResponse::Kafka {
                 code,
@@ -1267,6 +1281,7 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 read: None,
                 response_size: None,
                 messages: None,
+                sql: None,
             },
             ScriptResponse::KafkaRead {
                 code,
@@ -1294,6 +1309,31 @@ impl<'a> From<&'a ScriptResponse> for ResponseConfig<'a> {
                 read: Some(read),
                 response_size: Some(body.len()),
                 messages: None,
+                sql: None,
+            },
+            ScriptResponse::Sql {
+                code,
+                code_name,
+                message,
+                duration_ms,
+                records,
+                result,
+            } => Self {
+                protocol: "sql",
+                code: *code,
+                code_name,
+                message,
+                duration_ms: *duration_ms,
+                response: None,
+                body: None,
+                headers: None,
+                metadata: None,
+                trailers: None,
+                records: Some(Records::Values(records)),
+                read: None,
+                response_size: None,
+                messages: None,
+                sql: Some(result),
             },
         }
     }

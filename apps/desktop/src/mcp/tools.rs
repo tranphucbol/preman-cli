@@ -1217,7 +1217,7 @@ impl Server {
 #[tool_handler(
     router = self.tool_router,
     name = "preman",
-    instructions = "preman runs the HTTP, gRPC and Kafka requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there."
+    instructions = "preman runs the HTTP, gRPC, Kafka and SQL requests of Postman workspaces saved as files. Start with list_workspaces and list_requests; name a request by the id list_requests gives. run sends it as the window would and shows it there. A SQL request runs read-only here: a statement that changes data is refused."
 )]
 impl ServerHandler for Server {}
 
@@ -1244,6 +1244,8 @@ impl Started {
         let named_environment = self.environment.clone();
         run.environment = self.environment.map(Some).or_else(|| shared.backend.environment(root));
         run.iteration_count = self.iterations;
+        // An agent reads a database but never writes one (record 131).
+        run.read_only = true;
         let pending = shared.runs.begin();
         let acknowledged = engine(shared, root, EngineCall::Run { args: run })?;
         let run_id = acknowledged["runId"]

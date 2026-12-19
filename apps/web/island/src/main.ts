@@ -41,6 +41,7 @@ import { HIGHLIGHT_STYLE } from "./ui/highlight.js";
 import { fql } from "./ui/fql.js";
 import { scriptJavascript, setScriptContext } from "./ui/script.js";
 import { shellCommand } from "./ui/shell.js";
+import { sqlTemplate } from "./ui/sql.js";
 import {
   jsonTemplate,
   MASK_LIMIT_CHARS,
@@ -71,6 +72,7 @@ const LANGUAGE_EXTENSION: Record<Language, (unresolved?: StateField<UnresolvedNa
   typescript: () => javascript({ typescript: true }),
   fql: () => fql(),
   xml: () => xml(),
+  sql: (unresolved) => sqlTemplate(unresolved),
   shell: () => shellCommand,
   text: () => [],
 };

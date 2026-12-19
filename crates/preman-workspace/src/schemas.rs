@@ -288,6 +288,32 @@ pub static KAFKA_REQUEST: Schema = Object(&[
     ),
 ]);
 
+/// preman's own `sql-request` (record 131). Postman 12 has a `data-request`, but its strict
+/// schema has no scripts and pastes `{{vars}}` into the SQL as text, so preman keeps its own kind
+/// and uses Postman's setting names where they mean the same.
+pub static SQL_REQUEST: Schema = Object(&[
+    field("$kind", Literal("sql-request")),
+    optional("id", Str),
+    field("name", Str),
+    optional("description", Str),
+    field("connection", Str),
+    default("query", Str, DefaultStr("")),
+    optional(
+        "settings",
+        Object(&[
+            optional("rowLimit", Num),
+            optional("queryTimeoutMs", Num),
+            optional("mutationsEnabled", Bool),
+            optional("schema", Str),
+        ]),
+    ),
+    optional("scripts", Array(&SCRIPT)),
+    optional("order", Num),
+]);
+
+/// `.postman/connections.yaml`: the databases a workspace's SQL requests name (record 131).
+pub static CONNECTIONS_FILE: Schema = Record(&Object(&[field("url", Str), optional("label", Str)]));
+
 /// Postman's v3 `http-example` file (plan mock-server, decision 2). `request` is what the
 /// example was saved from; `response` is what a mock answers. `statusCode` is the one field a
 /// mock cannot do without.

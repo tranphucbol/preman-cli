@@ -9,6 +9,7 @@ pub mod list;
 pub mod migrate;
 pub mod outcome;
 pub mod protos;
+pub mod sql;
 
 use preman_protobuf::json::stringify;
 use preman_protobuf::jsval::js_order;

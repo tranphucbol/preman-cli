@@ -156,7 +156,7 @@ const templateJsonLanguage = new Language(
 const TOKEN_MARK = Decoration.mark({ attributes: { style: `color: ${TOKEN_COLOR}` } });
 const TOKEN_MATCHER = new MatchDecorator({ regexp: DECORATED_PATTERN, decoration: TOKEN_MARK });
 
-const tokenPainter = ViewPlugin.fromClass(
+export const tokenPainter = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
 
@@ -368,7 +368,7 @@ export const variablesField = StateField.define<VariableNames>({
 });
 
 /** Read at the moment the list asks, so names that land after the editor mounted are offered. */
-const variableSource: CompletionSource = (context) =>
+export const variableSource: CompletionSource = (context) =>
   variableCompletions(context.state.field(variablesField, false) ?? NO_NAMES)(context);
 
 /** How a gRPC message's shape reaches its editor: the page asks the engine on the editor's focus. */

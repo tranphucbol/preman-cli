@@ -24,7 +24,7 @@ use crate::flow_packet::{PacketValue, packet_shown};
 use crate::flow_pick::{self, PathPicker, UseMenu};
 use crate::icons::{self, ICON_SIZE, MARK_SIZE, glyph};
 use crate::menu::{ContextMenu, Entry};
-use crate::method::{GRPC_CLASS, GRPC_LABEL, KAFKA_CLASS, Verb, method_class, verb};
+use crate::method::{GRPC_CLASS, GRPC_LABEL, KAFKA_CLASS, SQL_CLASS, SQL_LABEL, Verb, method_class, verb};
 use crate::model::flow::edit::{Draft, GLOBAL_PREFIX, configurations, named_nodes, node_position};
 use crate::model::flow::geometry::{
     CARD_PAD, Form, GRID, HANDLE_HEIGHT, HANDLE_HIT, HANDLE_WIDTH, NodeShape, Plan, Point, Rect, STRIPE_WIDTH,
@@ -323,6 +323,7 @@ pub fn node_glyph(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) ->
         return match verb(node) {
             Verb::Grpc => (icons::GRPC_REQUEST, GRPC_CLASS),
             Verb::Kafka { .. } => (icons::KAFKA_REQUEST, KAFKA_CLASS),
+            Verb::Sql => (icons::SQL_REQUEST, SQL_CLASS),
             Verb::Http { class, .. } => (icons::HTTP_REQUEST, class),
             Verb::Unsupported => (icons::HTTP_REQUEST, GLYPH_TINT),
         };
@@ -350,6 +351,7 @@ pub fn request_verb(kind: Option<&KindDescriptor>, config: &Value, tree: &Tree) 
         return match verb(node) {
             Verb::Grpc => Some((GRPC_LABEL.to_owned(), GRPC_CLASS)),
             Verb::Kafka { label } => Some((label.to_owned(), KAFKA_CLASS)),
+            Verb::Sql => Some((SQL_LABEL.to_owned(), SQL_CLASS)),
             Verb::Http { label, class } if !label.is_empty() => Some((label.to_uppercase(), class)),
             Verb::Http { .. } | Verb::Unsupported => None,
         };

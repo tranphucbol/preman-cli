@@ -39,6 +39,7 @@ impl ImportPlan {
                 .map_or_else(|| "GET".to_owned(), str::to_uppercase),
             RequestKind::KafkaProducer => "PRODUCE".to_owned(),
             RequestKind::KafkaConsumer => "CONSUME".to_owned(),
+            RequestKind::SqlRequest => "SQL".to_owned(),
         }
     }
 
@@ -47,6 +48,7 @@ impl ImportPlan {
         let key = match self.kind {
             RequestKind::GrpcRequest => "methodPath",
             RequestKind::HttpRequest | RequestKind::KafkaProducer | RequestKind::KafkaConsumer => "url",
+            RequestKind::SqlRequest => "connection",
         };
         self.request
             .get(key)

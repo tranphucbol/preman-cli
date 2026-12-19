@@ -37,6 +37,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ffb900"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#848484"), // comment
@@ -124,6 +125,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#973c00"), // method-kafka
+            B("#4a5c00"), // method-sql
         ],
         syntax: [
             B("#5c5270"), // comment
@@ -211,6 +213,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#bdaa2a"), // method-kafka
+            B("#bed768"), // method-sql
         ],
         syntax: [
             B("#a3adba"), // comment
@@ -298,6 +301,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#765200"), // method-kafka
+            B("#198000"), // method-sql
         ],
         syntax: [
             B("#676f7a"), // comment
@@ -385,6 +389,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f2a56b"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#8d8d8d"), // comment
@@ -472,6 +477,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#b1540f"), // method-kafka
+            B("#5a7654"), // method-sql
         ],
         syntax: [
             B("#525252"), // comment
@@ -559,6 +565,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f2a56b"), // method-kafka
+            B("#71c197"), // method-sql
         ],
         syntax: [
             B("#a6adc8"), // comment
@@ -646,6 +653,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#745000"), // method-kafka
+            B("#5f714c"), // method-sql
         ],
         syntax: [
             B("#686b80"), // comment
@@ -733,6 +741,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ffcb1d"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#b6b9e4"), // comment
@@ -820,6 +829,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#894300"), // method-kafka
+            B("#717000"), // method-sql
         ],
         syntax: [
             B("#52526b"), // comment
@@ -907,6 +917,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#df6400"), // method-kafka
+            B("#799300"), // method-sql
         ],
         syntax: [
             B("#90877e"), // comment
@@ -994,6 +1005,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#764b44"), // method-kafka
+            B("#607300"), // method-sql
         ],
         syntax: [
             B("#746a60"), // comment
@@ -1081,6 +1093,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ac7b3d"), // method-kafka
+            B("#ce9b47"), // method-sql
         ],
         syntax: [
             B("#878580"), // comment
@@ -1168,6 +1181,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#9b3910"), // method-kafka
+            B("#8e6900"), // method-sql
         ],
         syntax: [
             B("#6f6e69"), // comment
@@ -1255,6 +1269,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f2a56b"), // method-kafka
+            B("#c0a55a"), // method-sql
         ],
         syntax: [
             B("#a89984"), // comment
@@ -1342,6 +1357,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#915824"), // method-kafka
+            B("#455900"), // method-sql
         ],
         syntax: [
             B("#6f645a"), // comment
@@ -1429,6 +1445,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#cf8e6d"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#8c9096"), // comment
@@ -1516,6 +1533,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#825000"), // method-kafka
+            B("#6c7600"), // method-sql
         ],
         syntax: [
             B("#717171"), // comment
@@ -1603,6 +1621,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ff9b88"), // method-kafka
+            B("#acc91f"), // method-sql
         ],
         syntax: [
             B("#8b8b9c"), // comment
@@ -1690,6 +1709,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#a11800"), // method-kafka
+            B("#2e5c24"), // method-sql
         ],
         syntax: [
             B("#69665a"), // comment
@@ -1777,6 +1797,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f2a56b"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#7a7a7a"), // comment
@@ -1864,6 +1885,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#b15511"), // method-kafka
+            B("#5b7912"), // method-sql
         ],
         syntax: [
             B("#6f6f6f"), // comment
@@ -1951,6 +1973,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f2a56b"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#8c8c8c"), // comment
@@ -2038,6 +2061,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#b15511"), // method-kafka
+            B("#517b09"), // method-sql
         ],
         syntax: [
             B("#6f6f6f"), // comment
@@ -2125,6 +2149,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#d1a963"), // method-kafka
+            B("#9ece6a"), // method-sql
         ],
         syntax: [
             B("#c5c5c0"), // comment
@@ -2212,6 +2237,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#6f5400"), // method-kafka
+            B("#467666"), // method-sql
         ],
         syntax: [
             B("#6d5c40"), // comment
@@ -2299,6 +2325,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f78c6c"), // method-kafka
+            B("#ffd64f"), // method-sql
         ],
         syntax: [
             B("#738ea4"), // comment
@@ -2386,6 +2413,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#7f6944"), // method-kafka
+            B("#5d7500"), // method-sql
         ],
         syntax: [
             B("#686d6d"), // comment
@@ -2473,6 +2501,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#eac196"), // method-kafka
+            B("#c3c54f"), // method-sql
         ],
         syntax: [
             B("#a4adbf"), // comment
@@ -2560,6 +2589,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#9b5600"), // method-kafka
+            B("#557011"), // method-sql
         ],
         syntax: [
             B("#4c566a"), // comment
@@ -2647,6 +2677,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#e89c62"), // method-kafka
+            B("#adcb21"), // method-sql
         ],
         syntax: [
             B("#878e9e"), // comment
@@ -2734,6 +2765,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#726f00"), // method-kafka
+            B("#147d00"), // method-sql
         ],
         syntax: [
             B("#666c79"), // comment
@@ -2821,6 +2853,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#bba055"), // method-kafka
+            B("#6acb82"), // method-sql
         ],
         syntax: [
             B("#728772"), // comment
@@ -2908,6 +2941,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#9f3e00"), // method-kafka
+            B("#43796f"), // method-sql
         ],
         syntax: [
             B("#677367"), // comment
@@ -2995,6 +3029,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#f2a56b"), // method-kafka
+            B("#49ab64"), // method-sql
         ],
         syntax: [
             B("#7a8b8c"), // comment
@@ -3082,6 +3117,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ad5109"), // method-kafka
+            B("#396200"), // method-sql
         ],
         syntax: [
             B("#606e70"), // comment
@@ -3169,6 +3205,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ff8b58"), // method-kafka
+            B("#a8bd95"), // method-sql
         ],
         syntax: [
             B("#7a88cf"), // comment
@@ -3256,6 +3293,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#704200"), // method-kafka
+            B("#007000"), // method-sql
         ],
         syntax: [
             B("#575d88"), // comment
@@ -3343,6 +3381,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ffa694"), // method-kafka
+            B("#afce61"), // method-sql
         ],
         syntax: [
             B("#a0a0a0"), // comment
@@ -3430,6 +3469,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#896e00"), // method-kafka
+            B("#527d0d"), // method-sql
         ],
         syntax: [
             B("#717171"), // comment
@@ -3517,6 +3557,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#ff8772"), // method-kafka
+            B("#b8d86b"), // method-sql
         ],
         syntax: [
             B("#798579"), // comment
@@ -3604,6 +3645,7 @@ pub static GENERATED: [Theme; 42] = [
         ],
         verbs: [
             B("#a25a00"), // method-kafka
+            B("#5e7500"), // method-sql
         ],
         syntax: [
             B("#666f66"), // comment

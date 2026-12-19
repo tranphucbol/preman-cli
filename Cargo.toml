@@ -37,6 +37,7 @@ preman-protocol = { path = "crates/preman-protocol" }
 preman-report = { path = "crates/preman-report" }
 preman-runner = { path = "crates/preman-runner" }
 preman-scripts = { path = "crates/preman-scripts" }
+preman-sql = { path = "crates/preman-sql" }
 preman-tls = { path = "crates/preman-tls" }
 preman-vars = { path = "crates/preman-vars" }
 preman-workspace = { path = "crates/preman-workspace" }

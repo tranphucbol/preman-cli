@@ -54,12 +54,20 @@ const GRPC_OK: &str = "OK";
 /// A Kafka producer's and a consumer's status once their records were written or read.
 pub const KAFKA_WRITTEN: &str = "WRITTEN";
 pub const KAFKA_READ: &str = "READ";
+/// How a SQL request's transaction ended (record 131); `OK` is a read, like gRPC's.
+pub const SQL_COMMITTED: &str = "COMMITTED";
+pub const SQL_ROLLED_BACK: &str = "ROLLED BACK";
+pub const SQL_OPEN: &str = "OPEN";
 
 /// Which failures the caller can fix: the `google/rpc/code.proto` mapping to HTTP, so every
 /// status it maps to a 4xx reads warn and every 5xx danger. An unknown name is not excused.
 fn grpc_status_tone(name: &str) -> Tone {
     match name {
-        GRPC_OK | KAFKA_WRITTEN | KAFKA_READ => Tone::Ok,
+        GRPC_OK | KAFKA_WRITTEN | KAFKA_READ | SQL_COMMITTED => Tone::Ok,
+        // Nothing changed, by design: the write was tried and undone.
+        SQL_ROLLED_BACK => Tone::Neutral,
+        // Waiting on the person at the window to commit or roll back.
+        SQL_OPEN => Tone::Warn,
         "CANCELLED" => Tone::Warn,           // 499
         "UNKNOWN" => Tone::Danger,           // 500
         "INVALID_ARGUMENT" => Tone::Warn,    // 400

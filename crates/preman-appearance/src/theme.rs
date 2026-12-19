@@ -60,10 +60,10 @@ pub const FLOW_TOKENS: [&str; 11] = [
     "wire",
 ];
 
-/// The verb colours that came after the TypeScript: Kafka's PRODUCE and CONSUME. A list of their
-/// own for the reason `FLOW_TOKENS` is, and held apart from the six in `COLOR_TOKENS` by the same
-/// audit.
-pub const VERB_TOKENS: [&str; 1] = ["method-kafka"];
+/// The verb colours that came after the TypeScript: Kafka's PRODUCE and CONSUME, and SQL (record
+/// 131). A list of their own for the reason `FLOW_TOKENS` is, and held apart from the six in
+/// `COLOR_TOKENS` and from each other by the same audit.
+pub const VERB_TOKENS: [&str; 2] = ["method-kafka", "method-sql"];
 
 /// Every `--syntax-*` token a theme sets, in order; `template` is preman's own `{{variable}}`.
 pub const SYNTAX_TOKENS: [&str; 36] = [

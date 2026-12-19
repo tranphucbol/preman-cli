@@ -231,6 +231,16 @@ impl Emitter {
         });
     }
 
+    /// A failure built by the protocol, for one that points somewhere `failure` cannot say.
+    pub(crate) fn failure_with(&self, failure: ResponseFailure) {
+        let (run_id, node_id) = self.ids();
+        self.emit(RunEvent::ResponseFailure {
+            run_id,
+            node_id,
+            failure,
+        });
+    }
+
     /// A failure preman raised before anything was sent, with the place it points at.
     pub(crate) fn build_failure(&self, error: &PremanError) {
         let (run_id, node_id) = self.ids();

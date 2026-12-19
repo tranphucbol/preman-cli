@@ -19,6 +19,9 @@ use regex::{Captures, Regex};
 use serde_json::Value;
 
 use crate::color::{self, bold, cyan, dim, green, magenta, red, yellow};
+use crate::render::sql::{
+    sql_header_lines, sql_label, sql_request_lines, sql_response_lines, sql_status_label,
+};
 use crate::text::{js_sorted, pad_end, slice_utf16, utf16_len};
 
 /// Header values worth hiding: a verbose run is the thing people paste into a ticket.
@@ -176,6 +179,7 @@ fn duration_of(outcome: &RunOutcome) -> f64 {
         RunOutcome::Grpc(grpc) => grpc.invoke.duration_ms,
         RunOutcome::Http(http) => http.invoke.duration_ms,
         RunOutcome::Kafka(kafka) => kafka.duration_ms,
+        RunOutcome::Sql(sql) => sql.duration_ms,
     }
 }
 
@@ -221,6 +225,7 @@ fn status_label(outcome: &RunOutcome) -> String {
         RunOutcome::Grpc(grpc) => grpc_status_label(grpc, outcome.exit_code(), &ms),
         RunOutcome::Http(http) => http_status_label(http, outcome.exit_code(), &ms),
         RunOutcome::Kafka(kafka) => kafka_status_label(kafka, outcome.exit_code(), &ms),
+        RunOutcome::Sql(sql) => sql_status_label(sql, outcome.exit_code(), &ms),
     }
 }
 
@@ -532,6 +537,7 @@ fn header_lines(outcome: &RunOutcome) -> Vec<String> {
                 dim(&target),
             ]
         }
+        RunOutcome::Sql(sql) => sql_header_lines(path, sql),
         RunOutcome::Http(http) => {
             let tls = if http.target.tls { "tls" } else { "plaintext" };
             let call = format!(
@@ -612,6 +618,7 @@ fn render_outcome_lines(outcome: &RunOutcome, verbose: bool, header: Vec<String>
             RunOutcome::Grpc(grpc) => grpc_request_lines(grpc, &mut lines),
             RunOutcome::Http(http) => http_request_lines(http, &mut lines),
             RunOutcome::Kafka(kafka) => kafka_request_lines(kafka, &mut lines),
+            RunOutcome::Sql(sql) => sql_request_lines(sql, &mut lines),
         }
     }
 
@@ -621,6 +628,7 @@ fn render_outcome_lines(outcome: &RunOutcome, verbose: bool, header: Vec<String>
         RunOutcome::Grpc(grpc) => grpc_response_lines(grpc, verbose, &mut lines),
         RunOutcome::Http(http) => http_response_lines(http, verbose, &mut lines),
         RunOutcome::Kafka(kafka) => kafka_response_lines(kafka, &mut lines),
+        RunOutcome::Sql(sql) => sql_response_lines(sql, &mut lines),
     }
     render_tests(&report.tests, &mut lines);
     lines.extend(saved_line(&report.saved_vars, report.saved_to.as_deref()));
@@ -658,6 +666,12 @@ fn item_status_text(outcome: &RunOutcome, status: ItemStatus) -> String {
                 return red(&kafka_failed_label(kafka));
             }
             paint(&kafka_label(kafka))
+        }
+        RunOutcome::Sql(sql) => {
+            if sql.failure.is_some() {
+                return red(&sql_label(sql));
+            }
+            paint(&sql_label(sql))
         }
     }
 }
