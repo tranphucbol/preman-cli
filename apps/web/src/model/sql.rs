@@ -266,6 +266,7 @@ mod tests {
             name: name.to_owned(),
             label: None,
             dialect: dialect.map(str::to_owned),
+            brand: None,
             url: String::new(),
         }
     }

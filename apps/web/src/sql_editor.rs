@@ -25,6 +25,7 @@ use crate::model::tabs::{SubTab, SubTabEntry};
 use crate::request_editor::{SAVE_LABEL, SAVED_LABEL, apply};
 use crate::session::SessionStore;
 use crate::shell::AppearanceStore;
+use crate::token_box::session_environment;
 use crate::workspace::WorkspaceStore;
 
 pub const SQL_SUB_TABS: [SubTabEntry; 4] = [
@@ -80,17 +81,26 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     let connection = read_connection(&data);
     let mut listing = use_signal(|| Listing::Asking);
     let mut picking = use_signal(|| false);
-    let mut ask = move || {
+    // Each url is read in the session's environment, so the picker names the product a
+    // `{{variable}}` url reaches there.
+    let list_call = EngineCall::SqlConnections {
+        environment: session_environment(session),
+        at: Some(node_id.clone()),
+    };
+    let mut ask = move |call: EngineCall| {
         listing.set(Listing::Asking);
         spawn(async move {
-            let answer = bridge::engine::<Vec<SqlConnection>>(EngineCall::SqlConnections).await;
+            let answer = bridge::engine::<Vec<SqlConnection>>(call).await;
             listing.set(match answer {
                 Ok(connections) => Listing::Listed(connections),
                 Err(error) => Listing::Failed(error.message),
             });
         });
     };
-    use_hook(ask);
+    use_hook({
+        let call = list_call.clone();
+        move || ask(call)
+    });
     let dialect = match &*listing.read() {
         Listing::Listed(connections) => dialect_of(connections, &connection).map(dialect_label),
         _ => None,
@@ -129,7 +139,7 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                     active: picking(),
                     onclick: move |_| {
                         if !*picking.peek() {
-                            ask();
+                            ask(list_call.clone());
                         }
                         picking.toggle();
                     },

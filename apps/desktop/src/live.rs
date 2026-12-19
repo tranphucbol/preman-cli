@@ -199,9 +199,26 @@ impl Live {
                     .map_err(engine_error),
             ),
             EngineCall::FlowKinds => respond(id, Ok::<_, EngineError>(crate::flows::kinds())),
-            EngineCall::SqlConnections => {
-                respond(id, preman_api::sql::list_connections(host.root()).map_err(engine_error))
-            }
+            EngineCall::SqlConnections { environment, at } => respond(
+                id,
+                preman_api::sql::list_connections(host.root(), environment.as_deref(), at.as_deref())
+                    .map_err(engine_error),
+            ),
+            EngineCall::SqlTarget {
+                connection,
+                environment,
+                at,
+            } => respond(
+                id,
+                preman_api::sql::target(host.root(), connection, environment.as_deref(), at.as_deref())
+                    .map_err(engine_error),
+            ),
+            EngineCall::SqlBrands { environment } => respond(
+                id,
+                host.shared_catalog()
+                    .and_then(|catalog| preman_api::sql::brands(host.root(), &catalog.nodes, environment.as_deref()))
+                    .map_err(engine_error),
+            ),
             // The transaction is held by this engine process, which ran the statement.
             EngineCall::SqlFinish { hold_id, commit } => respond(
                 id,

@@ -239,15 +239,32 @@ pub fn sql_connections() -> Vec<crate::SqlConnection> {
             name: "orders_db".to_owned(),
             label: Some("Orders on QC".to_owned()),
             dialect: Some("mysql".to_owned()),
+            brand: Some("mysql".to_owned()),
             url: "mysql://app:•••••@orders-qc.db.internal:3306/orders".to_owned(),
         },
         crate::SqlConnection {
             name: "ledger".to_owned(),
             label: None,
             dialect: Some("postgres".to_owned()),
+            brand: Some("postgres".to_owned()),
             url: "postgres://reader:•••••@ledger-qc.db.internal:5432/ledger".to_owned(),
         },
     ]
+}
+
+/// What `sql-target` answers for `connection` in the sample workspace, which sets no variables:
+/// a listed name reaches its url, anything else reaches nothing.
+pub fn sql_target(connection: &str) -> crate::SqlTarget {
+    let Some(listed) = sql_connections().into_iter().find(|listed| listed.name == connection) else {
+        return crate::SqlTarget::default();
+    };
+    crate::SqlTarget {
+        connection: Some(listed.name),
+        label: listed.label,
+        brand: listed.brand,
+        url: Some(listed.url),
+        ..crate::SqlTarget::default()
+    }
 }
 
 /// Every kind the engine runs, as `flow-kinds` answers.

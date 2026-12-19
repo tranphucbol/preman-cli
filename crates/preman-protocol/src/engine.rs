@@ -24,11 +24,50 @@ pub struct SqlConnection {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// `mysql`, `postgres` or `sqlite`; absent while the url's scheme is a `{{variable}}`.
+    /// `mysql`, `postgres` or `sqlite`; absent while the url's scheme is a `{{variable}}` the
+    /// environment does not set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialect: Option<String>,
+    /// The product the url reaches in the environment asked about: a brand slug.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
     /// As written, its password masked.
     pub url: String,
+}
+
+/// One `{{token}}` on the way from what a SQL request names to the url it reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlHop {
+    pub token: String,
+    pub value: String,
+    /// `globals`, `collection` or `environment`.
+    pub scope: String,
+}
+
+/// Which database a SQL request reaches in an environment, as `sql-target` answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlTarget {
+    /// The connection's name once every variable in it resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// `mysql`, `mariadb`, `tidb`, `postgres` or `sqlite`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+    /// The resolved url, its password masked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub hops: Vec<SqlHop>,
+    /// Variables no layer sets, so no database is known.
+    #[serde(default)]
+    pub missing: Vec<String>,
+    /// Why no database is known when no unset variable is to blame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// One file of the workspace as the editors read it.
@@ -597,8 +636,23 @@ pub enum EngineCall {
         seq: u64,
     },
     /// The connections `.postman/connections.yaml` names, for a SQL request's picker: a
-    /// `Vec<SqlConnection>` (record 131).
-    SqlConnections,
+    /// `Vec<SqlConnection>` (record 131), each url read in `environment` to name its product.
+    SqlConnections {
+        environment: Option<String>,
+        at: Option<String>,
+    },
+    /// Which database the request at `at`, naming `connection`, reaches in `environment`: a
+    /// `SqlTarget`. The engine resolves the variables; the page never does.
+    SqlTarget {
+        connection: String,
+        environment: Option<String>,
+        at: Option<String>,
+    },
+    /// The brand every SQL request of the workspace reaches in `environment`, for the sidebar
+    /// and the tabs while they draw logos: node id to brand slug, `null` where none is known.
+    SqlBrands {
+        environment: Option<String>,
+    },
     /// Ends the transaction a SQL run from the editor left open: commits it when `commit`, rolls
     /// it back otherwise. The answer is the transaction as it ended, `"committed"` or
     /// `"rolled-back"`.

@@ -2,6 +2,8 @@
 //! behind a `{{token}}` for a reader, the three writes the variables view makes, and the
 //! removals that let the token box move a value from one layer to another.
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 use preman_errors::PremanError;
 use preman_vars::dynamic::supported_names;
@@ -140,6 +142,49 @@ fn reader_scope(
         globals,
         store,
     })
+}
+
+/// The store [`reader_scope`] builds for each of `ats`, from one read of the globals and the
+/// environment; a collection's definition is read once however many targets sit in it.
+pub(crate) fn reader_stores(
+    dir: &str,
+    name: Option<&str>,
+    ats: &[&str],
+) -> Result<Vec<VariableStore>, PremanError> {
+    let ws = require_workspace(dir)?;
+    let env = name.map(|n| require_environment(&ws, n)).transpose()?;
+    let globals = load_globals(&ws)?;
+    let mut collections: HashMap<String, Option<IndexMap<String, String>>> = HashMap::new();
+    ats.iter()
+        .map(|at| {
+            let dir = collection_dir_of(&ws.root, at).unwrap_or_default();
+            let values = match collections.get(&dir) {
+                Some(values) => values.clone(),
+                None => {
+                    let values = reader_collection(&ws, Some(at))?.map(|c| c.values);
+                    collections.insert(dir, values.clone());
+                    values
+                }
+            };
+            let mut store = VariableStore::new().with_scope(Scope::Globals, globals.clone());
+            if let Some(values) = values {
+                store = store.with_scope(Scope::Collection, values);
+            }
+            if let Some(e) = &env {
+                store = store.with_scope(Scope::Environment, e.values.clone());
+            }
+            Ok(store)
+        })
+        .collect()
+}
+
+/// The layer `key` resolves from: the last of the reader's scopes holding it.
+pub(crate) fn scope_holding(store: &VariableStore, key: &str) -> Option<&'static str> {
+    READER_SCOPES
+        .iter()
+        .rev()
+        .find(|scope| store.get_in(**scope, key).is_some())
+        .map(|scope| scope.name())
 }
 
 /// `readVariables`.
