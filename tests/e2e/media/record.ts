@@ -106,6 +106,17 @@ export async function clickVisibly(selector: string): Promise<void> {
   await element.click();
 }
 
+/** Moves the drawn pointer onto `selector` and rests the real one there, so its tooltip opens. */
+export async function hoverVisibly(selector: string): Promise<void> {
+  const element = $(selector);
+  await element.waitForDisplayed();
+  const at = await element.getLocation();
+  const size = await element.getSize();
+  await point(Math.round(at.x + size.width / CENTRE), Math.round(at.y + size.height / CENTRE));
+  await browser.pause(POINTER_MOVE_MS);
+  await element.moveTo();
+}
+
 /** Moves the drawn pointer to a point, then presses and releases there. */
 export async function clickAtVisibly(x: number, y: number): Promise<void> {
   await point(x, y);

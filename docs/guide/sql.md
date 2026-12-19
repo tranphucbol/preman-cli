@@ -5,6 +5,8 @@ with `preman run`, and its scripts and tests read the rows the way an HTTP reque
 [Decision 131](../decisions/131-sql-requests-are-premans-own-kind.md) explains why it is built this
 way.
 
+<img src="../media/sql.gif" alt="Running a SQL request against SQLite and reading the rows it returned" width="900">
+
 Postman has its own data requests, but it keeps their connection string inside each request and
 fills `{{variables}}` into the SQL as text. preman's SQL request is its own kind, so Postman does
 not open these files.
