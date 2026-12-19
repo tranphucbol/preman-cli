@@ -936,11 +936,12 @@ fn given_a_broker_slower_than_the_idle_limit_to_take_the_first_fetch_when_a_reco
     // first fetch still waits at the broker.
     broker.delay_fetches(Duration::from_millis(400));
     let writer = Arc::clone(&broker);
+    // Written while the broker still holds the first fetch, so the record is there when it is
+    // taken and no thread's timing decides the outcome.
     let late = std::thread::spawn(move || {
-        while writer.fetches() == 0 {
+        while writer.fetches_asked() == 0 {
             std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(50));
         writer.append(TOPIC, 0, [record("late", "{\"id\": 0}", BASE_TIME)]);
     });
     let mut read_request = request(StartAt::Latest);

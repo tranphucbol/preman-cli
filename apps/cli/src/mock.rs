@@ -27,6 +27,7 @@ use crate::args::Parsed;
 use crate::cli::{environment_choice, err, out, selector};
 use crate::color::{bold, cyan, dim, green, red, yellow};
 use crate::history::MockRecording;
+use crate::interrupt::Interrupts;
 use crate::render::to_json;
 use crate::text::{pad_end, utf16_len};
 
@@ -308,11 +309,12 @@ fn serve(values: &Parsed, dir: &str, rest: &[String], json: bool) -> Result<Exit
     } else {
         ", reachable from the network".to_string()
     };
+    let interrupts = Interrupts::listen()?;
     err(&format!(
         "listening on http://{} ({summary}){reachable}\n",
         mock.address()
     ));
-    let exit = until_interrupted(move |drain| mock.stop(drain));
+    let exit = until_interrupted(interrupts, move |drain| mock.stop(drain));
     if let Some(recording) = recording {
         recording.finish();
     }
@@ -349,20 +351,17 @@ fn reload(selection: &Selection, routes: &RwLock<Arc<RouteTable>>) {
 }
 
 /// The first Ctrl-C stops accepting and drains; a second one quits without waiting.
-fn until_interrupted(stop: impl FnOnce(Duration) -> Stopped) -> Result<Exit, PremanError> {
-    let signals = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| PremanError::new(e.to_string()))?;
-    signals
-        .block_on(tokio::signal::ctrl_c())
-        .map_err(|e| PremanError::new(format!("cannot wait for Ctrl-C: {e}")))?;
+fn until_interrupted(
+    mut interrupts: Interrupts,
+    stop: impl FnOnce(Duration) -> Stopped,
+) -> Result<Exit, PremanError> {
+    interrupts.next();
     err(&format!(
         "{}\n",
         dim("stopping; Ctrl-C again to quit at once")
     ));
     std::thread::spawn(move || {
-        let _ = signals.block_on(tokio::signal::ctrl_c());
+        interrupts.next();
         std::process::exit(0);
     });
     let stopped = stop(Duration::from_millis(MOCK_DRAIN_MS));
