@@ -51,6 +51,9 @@ alternative runner for Postman's filesystem format, not a replacement for the fu
   streams, with the schema from a request's `.proto`, its embedded descriptor or the server's
   reflection; multipart, `urlencoded`, binary and GraphQL bodies; server-sent events. Kafka produce
   and group-free reads from the CLI, with protobuf and Avro values.
+- [SQL on MySQL, TiDB, Postgres and SQLite](docs/guide/sql.md): one statement per request, with
+  `{{variables}}` bound as parameters or quoted as names by where they stand, writes held in a
+  transaction you commit, and the rows in a grid and in `pm.response.json()`.
 - [Postman's scripts, as written](docs/reference.md#scripts): pre-request, post-response and
   `onMessage`, `pm.test`, `pm.sendRequest`, and Lodash, CryptoJS, Moment and the other common
   libraries.
@@ -211,6 +214,8 @@ the record of the port.
   from the terminal.
 - [Mock server](docs/guide/mock.md): answering calls with saved examples, receiving webhooks,
   asserting a call arrived, and saving a response as an example.
+- [Querying a database](docs/guide/sql.md): connections, SQL requests, variables in a query,
+  writes and their transaction.
 
 **The desktop app**
 

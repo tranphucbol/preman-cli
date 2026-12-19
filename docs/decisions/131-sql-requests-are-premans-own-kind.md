@@ -18,8 +18,9 @@ Everything SQL lives in one engine crate, `preman-sql`. Plan 038 has the phases.
   `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, or inside identifier quotes) the value becomes a
   quoted identifier with its quote character doubled. Inside a string literal the whole
   literal becomes one bound parameter. Anywhere else the value is a bound parameter.
-- **Reads are read-only, writes are held.** The server enforces read-only where it can; on TiDB
-  preman refuses writes itself. With `mutationsEnabled` the statement runs in a transaction the
+- **Reads are read-only, writes are held.** The server enforces read-only where it can; on MySQL and
+  TiDB preman also refuses writes itself, because DDL commits a read-only transaction there and
+  TiDB ignores `READ ONLY`. With `mutationsEnabled` the statement runs in a transaction the
   user commits or rolls back; the desktop rolls back after 60 s, the CLI unless `--commit`.
 - **A rejected statement exits 3.** Unreachable, TLS and timeout exit 2.
 - **Three drivers:** `tokio-postgres`, `mysql_async`, `rusqlite`.

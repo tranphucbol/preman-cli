@@ -10,7 +10,13 @@ import { sql, MySQL, PostgreSQL, SQLite, StandardSQL, type SQLDialect } from "@c
 import { linter } from "@codemirror/lint";
 import { type Extension, Prec, type StateField } from "@codemirror/state";
 
-import { tokenPainter, unresolvedDiagnostics, variableSource, variablesField, type UnresolvedNames } from "./template.js";
+import {
+  tokenPainter,
+  unresolvedDiagnostics,
+  variableSource,
+  variablesField,
+  type UnresolvedNames,
+} from "./template.js";
 
 /** The dialect a request's connection names, read off its url scheme by the page. */
 export type SqlDialectName = "mysql" | "postgres" | "sqlite" | "standard";

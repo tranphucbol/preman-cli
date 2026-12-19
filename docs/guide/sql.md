@@ -1,0 +1,162 @@
+# Querying a database
+
+A SQL request runs one statement against MySQL, TiDB, Postgres or SQLite, from the desktop app or
+with `preman run`, and its scripts and tests read the rows the way an HTTP request's read its body.
+[Decision 131](../decisions/131-sql-requests-are-premans-own-kind.md) explains why it is built this
+way.
+
+Postman has its own data requests, but it keeps their connection string inside each request and
+fills `{{variables}}` into the SQL as text. preman's SQL request is its own kind, so Postman does
+not open these files.
+
+## Connections
+
+A request names a connection; the connection lives once per workspace, in
+`.postman/connections.yaml`:
+
+```yaml
+orders_db:
+  url: "{{ordersDbUrl}}"
+  label: Orders on QC
+ledger:
+  url: postgres://reader:{{ledgerPassword}}@ledger-qc.db.internal:5432/ledger?sslmode=verify-full
+shop:
+  url: sqlite:shop.db
+```
+
+The url's scheme picks the database:
+
+| Scheme                           | Database                                        |
+| -------------------------------- | ----------------------------------------------- |
+| `mysql://`, `mariadb://`         | MySQL and MariaDB                               |
+| `tidb://`                        | TiDB (`mysql://` works too; the server is read) |
+| `postgres://`, `postgresql://`   | Postgres                                        |
+| `sqlite:path`, `sqlite::memory:` | a SQLite file, relative to the workspace root   |
+
+The url takes `{{variables}}` from the environment, so a password stays in a personal environment
+and the file can be committed. preman never creates a SQLite file: a missing one is an error.
+
+TLS comes from the url: `ssl-mode=DISABLED|REQUIRED|VERIFY_CA|VERIFY_IDENTITY` on MySQL and TiDB,
+`sslmode=disable|prefer|require|verify-ca|verify-full` on Postgres. A private certificate authority
+or a client certificate comes from the same `--ssl-*` options and `.postman/preman.yaml` as every
+other request.
+
+## A request
+
+```yaml
+$kind: sql-request
+name: Orders By Merchant
+connection: orders_db
+query: |
+  SELECT id, status, amount
+  FROM {{table}}
+  WHERE merchant_id = {{merchantId}}
+  ORDER BY id
+settings:
+  rowLimit: 1000
+  queryTimeoutMs: 30000
+  mutationsEnabled: false
+scripts:
+  - type: test
+    code: |
+      pm.test("four orders", () => pm.expect(pm.response.json()).to.have.length(4));
+```
+
+`connection` may be a `{{variable}}` too, to point the same requests at another database per
+environment.
+
+| Setting            | Default | What it does                                                                |
+| ------------------ | ------- | --------------------------------------------------------------------------- |
+| `rowLimit`         | `1000`  | rows kept; a longer result is cut and says so. `0` keeps every row          |
+| `queryTimeoutMs`   | `30000` | the server stops the statement after it. `0` waits for ever                 |
+| `mutationsEnabled` | `false` | off, a statement that changes data is refused; on, it runs in a transaction |
+| `schema`           | none    | Postgres only: the schema unqualified names resolve against                 |
+
+One request runs one statement. A query with two is an error that names where each starts.
+
+## Variables in a query
+
+A `{{token}}` is never pasted into the SQL as text. Where it stands decides what it becomes:
+
+| Where the token stands                                                 | What is sent                            |
+| ---------------------------------------------------------------------- | --------------------------------------- |
+| where a value goes: `WHERE id = {{id}}`                                | a bound parameter                       |
+| where a name goes: after `FROM`, `JOIN`, `INTO`, `UPDATE`, or by a `.` | a quoted identifier: `` `orders` ``     |
+| inside quotes you wrote: `` `{{column}}` ``                            | that identifier, escaped                |
+| inside a string: `'%{{q}}%'`                                           | the whole string as one bound parameter |
+| after `LIMIT` or `OFFSET`                                              | a bound whole number                    |
+| in a comment                                                           | left alone                              |
+
+So `WHERE note = {{note}}` is safe whatever the note holds, and `FROM {{table}}` names the table.
+A name token that is empty is an error, and a dotted value such as `shop.orders` is quoted part by
+part. `preman lint` warns when a token in the select list will be sent as a value, which shows the
+same value on every row instead of naming a column.
+
+## Writes
+
+With `mutationsEnabled` off, preman asks the server for a read-only transaction (and on MySQL and
+TiDB also refuses a statement that changes data before sending it), so an `UPDATE` exits `3` and
+nothing changes.
+
+With it on, the statement runs in a transaction, and what happens next depends on who ran it:
+
+- in the app, **Run** shows the rows changed with **Commit** and **Roll back**; nothing is kept
+  until you commit, and the transaction rolls back by itself after 60 seconds;
+- `preman run` rolls back and says so, unless you pass `--commit`;
+- a [flow](flows.md) rolls back;
+- an agent's `run` and `send_tab` over [MCP](mcp.md) run read-only, whatever the request says.
+
+## In the app
+
+**New request** → **SQL** makes one. The bar shows the database the connection points at, the
+connection name with the workspace's connections a click away, and **Run**. The tabs are **Query**
+(the SQL, with variable autocomplete), **Scripts**, **Settings** and **YAML**.
+
+The response's **Rows** tab is a grid: figures right-aligned, `NULL` set apart from an empty
+string, a click on a cell shows its whole value, and the copy button copies the rows as
+tab-separated text for a spreadsheet. A server error names its code and, when the server says,
+the line of the query.
+
+## From the terminal
+
+```console
+$ preman run "Orders By Merchant" -e local
+shop/Orders By Merchant  →  SQL mysql
+MySQL 8.4.13 at mysql://root:•••••@127.0.0.1:13306/shop
+
+✓ OK 4 rows 33ms
+id    status    amount     note        created_at
+1001  paid      150000.00  NULL        2026-12-01
+1002  paid       89000.50  gift wrap   2026-12-02
+1003  refunded   42000.00  NULL        2026-12-03
+1005  pending    12000.00  retry card  2026-12-04
+
+✓ merchant 1207 has four orders
+1 test · 1 passed
+```
+
+`--json` carries the columns and rows; `-v` prints the statement as sent and its bound values.
+
+## Scripts and tests
+
+| In a script                | Is                                                        |
+| -------------------------- | --------------------------------------------------------- |
+| `pm.response.json()`       | the rows, as objects keyed by column name                 |
+| `pm.response.columns`      | `[{ name, type }]`                                        |
+| `pm.response.rowsAffected` | rows a write changed, or `null` for a read                |
+| `pm.response.truncated`    | whether `rowLimit` cut the result                         |
+| `pm.response.transaction`  | `read-only`, `rolled-back`, `committed` or `open`         |
+| `pm.request.body.raw`      | the query; a pre-request script that changes it runs that |
+
+DECIMAL, dates and integers past 2^53 arrive as strings, so no digit is lost; JSON columns arrive
+parsed; binary columns arrive as base64.
+
+## Exit codes
+
+| Code | When                                                                               |
+| ---- | ---------------------------------------------------------------------------------- |
+| `0`  | the statement ran, including a rollback or a cut result                            |
+| `1`  | the request, the connections file or a token is wrong, before anything is sent     |
+| `2`  | the server could not be reached, TLS failed, or the statement ran past its timeout |
+| `3`  | the server refused the statement: a syntax error, a missing table, a refused write |
+| `4`  | the statement ran and a `pm.test` failed                                           |

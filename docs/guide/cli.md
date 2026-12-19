@@ -195,6 +195,9 @@ descriptor` when it fell back to the embedded descriptor, or `schema reflection`
   read stops and see the newest kept records that fit 10,000 records and 10 MiB as
   `pm.response.json()`; `pm.response.read` counts the ones left out, and the summary line names
   them. A read that keeps nothing before its time is up exits `2`
+- SQL requests on MySQL, TiDB, Postgres and SQLite, one statement each, through the connections in
+  `.postman/connections.yaml`. A table of the rows is printed; a request with `mutationsEnabled`
+  rolls back unless `--commit` is passed. See [Querying a database](sql.md)
 - Collections and folders in Postman order
 - Repeated collection runs with JSON or CSV iteration data
 - Postman environments, globals, collection variables, and the
@@ -208,7 +211,7 @@ descriptor` when it fell back to the embedded descriptor, or `schema reflection`
 - Environment writeback and JSON output for CI
 - JUnit reports for GitLab, Jenkins, and other CI test-report consumers
 
-Request kinds other than gRPC, HTTP and Kafka are not supported. Unsupported items in a collection
+Request kinds other than gRPC, HTTP, Kafka and SQL are not supported. Unsupported items in a collection
 run are reported instead of being executed.
 
 See [the reference](../reference.md) for selection rules, variable precedence, protocol behavior,
