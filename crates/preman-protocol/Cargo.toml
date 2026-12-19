@@ -24,6 +24,8 @@ preman-history = { path = "../preman-history", default-features = false }
 preman-flow = { path = "../preman-flow", default-features = false }
 # A mock call's shape, without routes or the listener: the page builds this crate for wasm.
 preman-mock = { path = "../preman-mock", default-features = false }
+# A connection url's fields, split and composed in the page as in the engine.
+preman-sql-url.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 

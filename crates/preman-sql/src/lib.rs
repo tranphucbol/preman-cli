@@ -11,6 +11,7 @@ pub mod format;
 mod hold;
 mod mysql;
 mod postgres;
+pub mod probe;
 mod sqlite;
 pub mod statement;
 pub mod tidb;
@@ -28,6 +29,7 @@ use serde_json::{Map, Value, json};
 pub use bind::{Bound, Param, TokenKind, TokenUse};
 pub use dialect::{Brand, Dialect, MASKED_PASSWORD, mask_password};
 pub use hold::{HOLD_SECONDS, finish_hold, hold_is_open};
+pub use probe::{CertCheck, Probe, ProbeOutcome, TlsFacts, probe};
 pub use value::MAX_RESULT_BYTES;
 
 /// Rows a request keeps when its settings name no limit; Postman's default too.

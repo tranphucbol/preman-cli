@@ -127,6 +127,35 @@ environment does not set shows **Not set**, and the card says which, for example
 The sidebar row and the tab keep **SQL**. To see the database's logo there instead, open **Settings
 → Appearance** and set **SQL requests show** to **Database logo**.
 
+### Editing connections
+
+The sidebar's **Connections** section lists `.postman/connections.yaml`. A row that does not
+resolve in the active environment says so, for example `not set in QC`. Click a row to open the
+connection in a tab, or `+` to make one; right-click for **Rename**, **Duplicate** and **Delete**.
+The picker in a SQL request's bar shows where each connection reaches in the active environment,
+a pencil on the current one to open it, and **+ New connection**.
+
+A connection tab holds the url and the same url split into fields: host, port, user, password,
+database, TLS, and for Postgres the schema. Edit either and the other follows. Paste a url into a
+new connection to fill the fields, and pick the database to set its default port; SQLite takes one
+file path, relative to the workspace root. Saving changes only that connection's lines in the
+file.
+
+**Test** connects once in the active environment with the same driver a run uses, asks for the
+server's version and closes. It shows the server, the url it reached with the password hidden, and
+the TLS version and whether the certificate was checked. A failure shows the server's message and
+code, and names the variable behind the password or host when there is one, with a button to edit
+it.
+
+A password written into the url is allowed but warned about, because the file goes into git.
+**Move to personal environment** writes it into the active personal environment as
+`<name>Pw` (`ordersPw` for `orders_db`) and puts `{{ordersPw}}` in the url; with a shared
+environment selected the button stays off.
+
+**Used by** lists the requests that name the connection, directly or through a variable that
+resolves to it in the active environment. Deleting a connection lists them first; they stop
+running until they name another one. Renaming does not rewrite them.
+
 ### Format
 
 **Format** in the toolbar over the query (`⇧⌥F` in the editor) lays the statement out: keywords in

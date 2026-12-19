@@ -177,6 +177,7 @@ pub struct SidebarSections {
     pub collections: bool,
     pub flows: bool,
     pub environments: bool,
+    pub connections: bool,
     pub agents: bool,
     pub mock: bool,
 }
@@ -187,6 +188,7 @@ impl Default for SidebarSections {
             collections: true,
             flows: true,
             environments: true,
+            connections: true,
             agents: true,
             mock: true,
         }

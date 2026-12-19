@@ -147,6 +147,7 @@ code, each naming the ADRs it came from.
 | [131](131-sql-requests-are-premans-own-kind.md)                            | SQL requests are preman's own kind, with variables placed by position and held writes      |
 | [132](132-the-box-records-evidence-video-off-the-display.md)               | The box records evidence video off the display                                             |
 | [133](133-sql-requests-show-the-database-they-reach.md)                    | SQL requests show the database they reach, and Format refuses rather than change a query   |
+| [134](134-connections-are-edited-in-the-app.md)                            | Connections are edited in the app, one value at a time                                     |
 
 001-015 were taken before implementation began. 016-019 were taken during it, and 017 in particular
 exists because measuring the budget in 016 disproved the first way it was phrased. 020-022 came with
@@ -804,5 +805,9 @@ at one or two a second and turned a flow into slides. The README GIFs stay on th
 133 shows the database a SQL request reaches: the engine reads the connection in the active
 environment and answers the product, whose Simple Icons logo the bar draws in a theme token fitted
 to 3:1. Format lays a query out and refuses, text untouched, whenever it would change a token.
+
+134 lets the app edit `.postman/connections.yaml`: fields and url are one value split by a shared
+codec, every write splices one value, a test connects once and reads the version, and a literal
+password is warned about and can move into a personal environment.
 
 `TEMPLATE.md` is the shape of a new one.

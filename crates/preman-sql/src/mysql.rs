@@ -11,6 +11,7 @@ use preman_errors::{Exit, PremanError, SourceLocation};
 use serde_json::Value;
 
 use crate::bind::Param;
+use crate::probe::{CertCheck, TlsFacts, engine_label, host_of};
 use crate::statement::changes_data;
 use crate::tidb::{Kill, kill_for, server_label, tidb_version};
 use crate::value::{self, Collector};
@@ -30,6 +31,10 @@ const TIMEOUT_CODES: [u16; 2] = [3024, 1317];
 const KILL_TIMEOUT: Duration = Duration::from_secs(2);
 const ROW_LIMIT_PADDING: u64 = 1;
 const TYPE_PREFIX: &str = "MYSQL_TYPE_";
+/// The only statement a connection test runs.
+const VERSION_PROBE: &str = "SELECT VERSION()";
+/// The same, with the session's TLS version, when TLS is on.
+const VERSION_AND_TLS_PROBE: &str = "SELECT VERSION(), (SELECT VARIABLE_VALUE FROM performance_schema.session_status WHERE VARIABLE_NAME = 'Ssl_version')";
 
 /// How a url's `ssl-mode` asks for TLS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +172,77 @@ pub(crate) async fn execute<F: Finish>(
     let _ = conn.disconnect().await;
     result.ending = ending_for(query.write, decision);
     Ok(result)
+}
+
+/// A connection test (record 134): connect, read the version, and with TLS on the session's TLS
+/// version in the same statement, then close. A server without `performance_schema` gets the
+/// version alone.
+pub(crate) async fn probe(
+    query: &Query,
+    stop: &mut Stop<'_>,
+) -> Result<(String, Option<TlsFacts>), PremanError> {
+    let (_, mode) = split_url(&query.url)?;
+    let opts = options(query)?;
+    let mut conn = stop
+        .guard(async {
+            Conn::new(opts)
+                .await
+                .map_err(|error| connect_failure(&error, query))
+        })
+        .await?;
+    let (version, tls_version) = stop
+        .guard(async {
+            if mode == SslMode::Disabled {
+                let version: Option<String> = conn
+                    .query_first(VERSION_PROBE)
+                    .await
+                    .map_err(|error| connect_failure(&error, query))?;
+                return Ok((version.unwrap_or_default(), None));
+            }
+            match conn
+                .query_first::<(String, Option<String>), _>(VERSION_AND_TLS_PROBE)
+                .await
+            {
+                Ok(row) => Ok(row.unwrap_or_default()),
+                Err(_) => conn
+                    .query_first::<String, _>(VERSION_PROBE)
+                    .await
+                    .map(|version| (version.unwrap_or_default(), None))
+                    .map_err(|error| connect_failure(&error, query)),
+            }
+        })
+        .await?;
+    let _ = conn.disconnect().await;
+    let tls = match mode {
+        SslMode::Disabled => TlsFacts::Off,
+        _ => TlsFacts::On {
+            version: tls_version.filter(|v| !v.is_empty()),
+            check: match mode {
+                _ if query.tls.insecure => CertCheck::NotChecked,
+                SslMode::VerifyIdentity => CertCheck::Host(host_of(&query.url)),
+                SslMode::VerifyCa => CertCheck::Chain,
+                _ => CertCheck::NotChecked,
+            },
+        },
+    };
+    Ok((server_label(&version), Some(tls)))
+}
+
+/// A refusal while connecting carries the server's own message and code, as a statement's does;
+/// anything else could not reach the server.
+fn connect_failure(error: &mysql_async::Error, query: &Query) -> PremanError {
+    match error {
+        mysql_async::Error::Server(server_error) => rejected(
+            &server_error.message,
+            vec![format!(
+                "{} {}, SQLSTATE {}",
+                engine_label(&query.url),
+                server_error.code,
+                server_error.state
+            )],
+        ),
+        other => unreachable(Dialect::Mysql, &query.url, other),
+    }
 }
 
 async fn statement(

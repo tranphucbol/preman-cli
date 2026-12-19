@@ -11,6 +11,7 @@ description = "SQL requests for preman (record 131): binding {{tokens}} by where
 base64.workspace = true
 bytes.workspace = true
 preman-errors.workspace = true
+preman-sql-url.workspace = true
 preman-tls.workspace = true
 preman-vars.workspace = true
 serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }

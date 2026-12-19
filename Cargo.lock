@@ -5099,6 +5099,7 @@ dependencies = [
  "preman-protobuf",
  "preman-scripts",
  "preman-sql",
+ "preman-sql-url",
  "preman-tls",
  "preman-vars",
  "preman-workspace",
@@ -5453,6 +5454,7 @@ dependencies = [
  "preman-history",
  "preman-mock",
  "preman-runner",
+ "preman-sql-url",
  "serde",
  "serde_json",
 ]
@@ -5530,6 +5532,7 @@ dependencies = [
  "bytes",
  "mysql_async",
  "preman-errors",
+ "preman-sql-url",
  "preman-tls",
  "preman-vars",
  "rusqlite",
@@ -5542,6 +5545,10 @@ dependencies = [
  "tokio-postgres-rustls",
  "url",
 ]
+
+[[package]]
+name = "preman-sql-url"
+version = "0.1.0"
 
 [[package]]
 name = "preman-tls"

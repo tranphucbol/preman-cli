@@ -15,6 +15,10 @@ services:
     # WebKitGTK's web process keeps its shared memory in /dev/shm; Docker's 64 MB default runs out.
     shm_size: 1gb
     init: true
+    # A live SQL spec reaches the servers on the host machine (xtask's SQL_URL_ENVS); Docker Desktop
+    # names it already, Linux needs the mapping.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     environment:
       PREMAN_E2E_HEADLESS: "1"
       PREMAN_E2E_WORKERS: ${PREMAN_E2E_WORKERS:-1}

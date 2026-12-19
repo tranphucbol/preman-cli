@@ -1,0 +1,13 @@
+[package]
+name = "preman-sql-url"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A SQL connection url and its fields as one value (record 134): split into host, port, user, password, database, file and TLS, and put back together byte for byte, {{tokens}} kept whole. No dependencies, so the page builds it for wasm"
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -170,6 +170,7 @@ pub fn Sidebar() -> Element {
         }
         FlowsSection {}
         EnvironmentsSection {}
+        crate::sidebar_connections::ConnectionsSection {}
         AgentsSection {}
         MockSection {}
     }

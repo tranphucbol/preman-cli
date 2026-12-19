@@ -182,6 +182,7 @@ pub fn App() -> Element {
     use_diagnostics_listeners(log, resources);
     let history = use_context_provider(HistoryFeed::new);
     use_history_listener(history, workspace);
+    crate::connections::use_connection_places(workspace, session);
     let mock = use_context_provider(MockStore::new);
     use_mock(mock, workspace, session);
     let mut code_mocks = use_context_provider(CodeMockStore::new);
@@ -1326,6 +1327,11 @@ fn EditorPane(confirm: Signal<Option<String>>) -> Element {
             Some((node_id, DocumentKind::Flow)) => rsx! {
                 for node_id in std::iter::once(node_id) {
                     FlowEditor { key: "{node_id}", node_id: node_id.clone() }
+                }
+            },
+            Some((node_id, DocumentKind::Connection)) => rsx! {
+                for node_id in std::iter::once(node_id) {
+                    crate::connection_editor::ConnectionEditor { key: "{node_id}", node_id: node_id.clone() }
                 }
             },
             Some((node_id, kind)) if kind != DocumentKind::Request => rsx! {

@@ -23,6 +23,8 @@ pub enum DialogAsk {
     SaveReport { suggested_name: String, text: String },
     /// A directory to open as a workspace: `main.ts`'s `openWorkspaceDialog`.
     Workspace,
+    /// The file a SQLite connection opens (record 134), opening in `start_in`.
+    SqliteFile { start_in: Option<String> },
 }
 
 /// What was picked, in order; empty when the reader cancelled.

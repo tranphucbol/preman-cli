@@ -88,6 +88,16 @@ const WORKERS_ENV: &str = "PREMAN_E2E_WORKERS";
 /// mounted at `BOX_SCREENSHOTS` and the spec writes there.
 const SCREENSHOT_ENV: &str = "PREMAN_SCREENSHOT_DIR";
 const BOX_SCREENSHOTS: &str = "/screenshots";
+/// The live SQL servers a spec may test against (crates/preman-sql/tests/live.rs). The box's own
+/// loopback is not this machine's, so a url on it reaches the host through `HOST_FROM_BOX`, which
+/// compose.yml maps.
+const SQL_URL_ENVS: [&str; 3] = [
+    "PREMAN_SQL_MYSQL_URL",
+    "PREMAN_SQL_TIDB_URL",
+    "PREMAN_SQL_POSTGRES_URL",
+];
+const LOOPBACK_HOSTS: [&str; 2] = ["@127.0.0.1:", "@localhost:"];
+const HOST_FROM_BOX: &str = "@host.docker.internal:";
 const BUN_VERSION_FILE: &str = ".bun-version";
 const DIOXUS_CRATE: &str = "dioxus";
 /// What one app (the shell, its engine host and WebKitGTK's web process) and its share of the
@@ -356,7 +366,19 @@ fn headless_box(workers: usize) -> Result<Command> {
         .args(["-e", &format!("{WORKERS_ENV}={workers}")])
         .env("DX_VERSION", locked_version(DIOXUS_CRATE)?)
         .env("BUN_VERSION", read(BUN_VERSION_FILE)?.trim());
+    for name in SQL_URL_ENVS {
+        if let Some(url) = env::var(name).ok().filter(|url| !url.is_empty()) {
+            command.args(["-e", &format!("{name}={}", from_box(&url))]);
+        }
+    }
     Ok(command)
+}
+
+/// `url` as the box reaches it: a loopback host becomes the host machine.
+fn from_box(url: &str) -> String {
+    LOOPBACK_HOSTS.iter().fold(url.to_owned(), |url, loopback| {
+        url.replacen(loopback, HOST_FROM_BOX, 1)
+    })
 }
 
 /// A media scene recorded in the headless box as evidence for a pull request (record 132): the

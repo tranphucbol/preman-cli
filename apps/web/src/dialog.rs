@@ -11,7 +11,7 @@ use protocol::{EngineCall, MethodChoice, MethodChoices, RequestKind};
 use crate::bridge;
 use crate::controls::{Choice, Labelled, Select, Tier, Variant, button_class};
 use crate::icons::{self, ICON_SIZE, glyph};
-use crate::method::kind_glyph;
+use crate::method::{SQL_CLASS, SQL_LABEL, kind_glyph};
 use crate::model::method_field::{self, NO_METHOD};
 use crate::model::mock::parse_status;
 use crate::session::{Ask, CreateTarget, SessionStore};
@@ -66,6 +66,7 @@ pub fn AskDialog() -> Element {
                 Ask::Create { .. } => rsx! { CreateForm { ask: Rc::clone(&ask) } },
                 Ask::GrpcRequest { .. } => rsx! { GrpcRequestForm { ask: Rc::clone(&ask) } },
                 Ask::Example { .. } => rsx! { ExampleForm { ask: Rc::clone(&ask) } },
+                Ask::Delete { .. } => rsx! { DeleteForm { ask: Rc::clone(&ask) } },
             }
         }
     }
@@ -160,6 +161,72 @@ fn ConfirmForm(ask: Rc<Ask>) -> Element {
             },
             p { class: "text-xs leading-relaxed text-ink-dim", "{body}" }
             Actions { submit: submit.clone(), disabled: false, danger: true }
+        }
+    }
+}
+
+/// A delete that costs something elsewhere: what stops working, one row each. With nothing to
+/// list it is the title and the buttons only.
+#[component]
+fn DeleteForm(ask: Rc<Ask>) -> Element {
+    let session = use_context::<SessionStore>();
+    let Ask::Delete {
+        body,
+        items,
+        on_confirm,
+        ..
+    } = &*ask
+    else {
+        return rsx! {};
+    };
+    let on_confirm = Rc::clone(on_confirm);
+    let mut asked = session.ask;
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                asked.set(None);
+                on_confirm();
+            },
+            if let Some(body) = body {
+                p { class: "text-xs leading-relaxed text-ink-dim", "{body}" }
+            }
+            if !items.is_empty() {
+                ul { id: "ask-items", class: "mt-2 flex flex-col",
+                    for item in items.iter() {
+                        li { key: "{item}", class: "flex h-row min-w-0 items-center gap-1.5 text-xs",
+                            span { class: "shrink-0 font-mono text-2xs font-medium {SQL_CLASS}", style: "width: 5ch", "{SQL_LABEL}" }
+                            span { class: "min-w-0 truncate text-ink", "{item}" }
+                        }
+                    }
+                }
+            }
+            DeleteActions {}
+        }
+    }
+}
+
+#[component]
+fn DeleteActions() -> Element {
+    let session = use_context::<SessionStore>();
+    let mut asked = session.ask;
+    rsx! {
+        div { class: "mt-4 flex justify-end gap-2",
+            button {
+                id: "ask-cancel",
+                r#type: "button",
+                class: button_class(Variant::Neutral, None),
+                onclick: move |_| asked.set(None),
+                "Cancel"
+            }
+            button {
+                id: "ask-submit",
+                r#type: "submit",
+                class: button_class(Variant::Danger, None),
+                onmounted: autofocus,
+                {glyph(icons::DELETE, ICON_SIZE, "")}
+                "Delete"
+            }
         }
     }
 }

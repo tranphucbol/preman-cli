@@ -33,6 +33,23 @@ fn path_of(url: &str, base_dir: &Path) -> PathBuf {
     }
 }
 
+/// A connection test (record 134): the file opens as a database, nothing runs in it.
+pub(crate) fn probe(query: &Query) -> Result<String, PremanError> {
+    let path = path_of(&query.url, &query.base_dir);
+    if path.as_os_str() != MEMORY && !path.is_file() {
+        return Err(
+            PremanError::new(format!("no SQLite file at {}", path.display()))
+                .with_details(["preman opens a database file and never creates one"]),
+        );
+    }
+    Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| crate::unreachable(Dialect::Sqlite, &query.url, error))?;
+    Ok(format!("{SERVER_PREFIX} {}", rusqlite::version()))
+}
+
 pub(crate) async fn execute<F: Finish>(
     query: &Query,
     stop: &mut Stop<'_>,

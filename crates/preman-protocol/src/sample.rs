@@ -267,6 +267,77 @@ pub fn sql_target(connection: &str) -> crate::SqlTarget {
     }
 }
 
+/// The sample's connections read in an environment, as `sql-connection-places` answers.
+pub fn sql_connection_places() -> Vec<crate::connection::ConnectionPlace> {
+    sql_connections()
+        .into_iter()
+        .map(|connection| crate::connection::ConnectionPlace {
+            place: crate::connection::url::parse(&connection.url).map(|parts| format!("{}:{}", parts.host, parts.port)),
+            database: connection.dialect,
+            name: connection.name,
+            label: connection.label,
+            url: connection.url,
+            missing: Vec::new(),
+        })
+        .collect()
+}
+
+/// One sample connection as its tab reads it; the sample keeps no password.
+pub fn sql_connection(name: &str) -> Option<crate::connection::ConnectionDetail> {
+    sql_connections()
+        .into_iter()
+        .find(|connection| connection.name == name)
+        .map(|connection| crate::connection::ConnectionDetail {
+            name: connection.name,
+            label: connection.label,
+            url: connection
+                .url
+                .replace(crate::connection::url::MASKED_PASSWORD, "{{ordersPw}}"),
+            variables: Vec::new(),
+        })
+}
+
+/// What a test of any url finds in the sample: a server that answered.
+pub fn sql_connection_test(url: &str) -> crate::connection::ConnectionTest {
+    crate::connection::ConnectionTest {
+        ok: true,
+        duration_ms: 38,
+        server: Some("MySQL 8.4.13".to_owned()),
+        reached: Some(crate::connection::url::masked(url)),
+        tls: Some("Off".to_owned()),
+        message: None,
+        detail: None,
+        field: None,
+        variable: None,
+    }
+}
+
+/// The sample moves no file: the url with the variable in the password's place.
+pub fn sql_moved_password(name: &str, url: &str) -> crate::connection::MovedPassword {
+    let variable = crate::connection::url::password_variable(name);
+    let url = match crate::connection::url::parse(url) {
+        Some(mut parts) => {
+            parts.password = format!("{{{{{variable}}}}}");
+            parts.compose()
+        }
+        None => url.to_owned(),
+    };
+    crate::connection::MovedPassword { variable, url }
+}
+
+/// In the sample every variable of a url is set in the environment, which is personal.
+pub fn sql_connection_sources(url: &str, environment: Option<&str>) -> Vec<crate::connection::VariableSource> {
+    crate::connection::url::token_names(url)
+        .into_iter()
+        .map(|token| crate::connection::VariableSource {
+            token,
+            scope: environment.map(|_| "environment".to_owned()),
+            environment: environment.map(str::to_owned),
+            personal: environment.is_some(),
+        })
+        .collect()
+}
+
 /// Every kind the engine runs, as `flow-kinds` answers.
 pub fn flow_kinds() -> Vec<crate::flow::KindDescriptor> {
     serde_json::from_str(FLOW_KINDS).unwrap_or_default()

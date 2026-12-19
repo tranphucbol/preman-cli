@@ -30,6 +30,7 @@ const CHECKOUT_DIALOG_TITLE_PREFIX: &str = "Locate the ";
 const CHECKOUT_DIALOG_TITLE_SUFFIX: &str = " checkout";
 const REPORT_DIALOG_TITLE: &str = "Export run report";
 const WORKSPACE_DIALOG_TITLE: &str = "Open a Postman workspace";
+const SQLITE_DIALOG_TITLE: &str = "Choose the SQLite file";
 const MIGRATE_DIALOG_TITLE: &str = "Choose an empty directory for the migrated workspace";
 
 /// Answers queued by the WebdriverIO suite, taken before any native dialog is shown; and in an
@@ -150,6 +151,14 @@ fn native<R: Runtime>(app: &AppHandle<R>, ask: &DialogAsk) -> DialogAnswer {
                 .blocking_save_file(),
         ),
         DialogAsk::Workspace => paths(picker(app, WORKSPACE_DIALOG_TITLE).blocking_pick_folder()),
+        DialogAsk::SqliteFile { start_in } => {
+            let builder = picker(app, SQLITE_DIALOG_TITLE);
+            let builder = match start_in {
+                Some(dir) => builder.set_directory(dir),
+                None => builder,
+            };
+            paths(builder.blocking_pick_file())
+        }
     }
 }
 

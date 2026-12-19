@@ -6,10 +6,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use protocol::connection::ConnectionPlace;
 use protocol::scratch::{self, ScratchItem, ScratchList};
 use protocol::{Catalog, CatalogNode, GitFileStatus, GitStatus, Intent, SnapshotEnvironment};
 
 use crate::bridge;
+use crate::model::connection::Tested;
 use crate::model::git::{self, GitDecoration};
 use crate::model::tabs::Tabs;
 use crate::model::tree::{Fold, Tree};
@@ -48,6 +50,14 @@ pub struct WorkspaceStore {
     pub base: Signal<Rc<Vec<CatalogNode>>>,
     /// What agents drafted in this workspace and nobody saved or threw away yet (record 100).
     pub scratch: Signal<Vec<ScratchItem>>,
+    /// `.postman/connections.yaml` read in the active environment (record 134).
+    pub connections: Signal<Vec<ConnectionPlace>>,
+    /// Bumped by every write of a connection, for the lists that show them to read again.
+    pub connection_writes: Signal<u32>,
+    /// The last test of each connection tab, by tab id.
+    pub connection_tests: Signal<HashMap<String, Tested>>,
+    /// Numbers the tabs of connections not written yet.
+    pub new_connections: Signal<u32>,
 }
 
 impl WorkspaceStore {
@@ -69,6 +79,10 @@ impl WorkspaceStore {
             held_only: Signal::new(false),
             base: Signal::new(Rc::new(Vec::new())),
             scratch: Signal::new(Vec::new()),
+            connections: Signal::new(Vec::new()),
+            connection_writes: Signal::new(0),
+            connection_tests: Signal::new(HashMap::new()),
+            new_connections: Signal::new(0),
         }
     }
 
@@ -87,6 +101,8 @@ impl WorkspaceStore {
             self.tabs.set(Tabs::default());
             self.held_only.set(false);
             self.scratch.set(Vec::new());
+            self.connections.set(Vec::new());
+            self.connection_tests.set(HashMap::new());
             self.root.set(root);
         }
         self.base.set(Rc::new(nodes));

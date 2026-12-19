@@ -8,17 +8,20 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use futures_util::FutureExt;
-use protocol::{EngineCall, SqlConnection, SqlTarget};
+use protocol::connection::url::token_name;
+use protocol::{EngineCall, SqlTarget};
 use serde_json::Value;
 
 use crate::body_preview::NO_ENVIRONMENT_LABEL;
 use crate::brand::{UNKNOWN_GLYPH, brand, brand_class, brand_glyph};
 use crate::bridge;
+use crate::connections::{self, database_mark};
 use crate::controls::{Button, CopyButton, CopyRead, Field, IconButton, Labelled, Switch, Variant};
 use crate::dom;
 use crate::editor::{self, CodeEditor, EditorEvent, FormatReply};
 use crate::icons::{self, ICON_SIZE, glyph};
 use crate::model::body::CodeLanguage;
+use crate::model::connection::place_reach;
 use crate::model::kafka::{number_or_text, text_or_absent};
 use crate::model::request::edit;
 use crate::model::runs::RequestStatus;
@@ -30,7 +33,7 @@ use crate::model::tabs::{SubTab, SubTabEntry};
 use crate::request_editor::{SAVE_LABEL, SAVED_LABEL, apply};
 use crate::session::{Failure, SessionStore};
 use crate::shell::AppearanceStore;
-use crate::token_box::session_environment;
+use crate::token_box::{ClickedToken, TokenBox, session_environment};
 use crate::workspace::WorkspaceStore;
 
 pub const SQL_SUB_TABS: [SubTabEntry; 4] = [
@@ -57,9 +60,10 @@ const QUERY_PLACEHOLDER: &str = "SELECT * FROM orders WHERE id = {{orderId}}";
 const RUN_LABEL: &str = "Run";
 const CANCEL_LABEL: &str = "Cancel";
 const PICK_CONNECTION_LABEL: &str = "Pick a connection";
-const LISTING: &str = "Reading .postman/connections.yaml";
-const NO_CONNECTIONS: &str = "No connections yet. Add one to .postman/connections.yaml with a url.";
-/// The chip and the picker where no database is known ahead of a run.
+const NO_CONNECTIONS: &str = "No connections yet.";
+const NEW_CONNECTION: &str = "New connection";
+const EDIT_CONNECTION: &str = "Edit connection";
+/// The chip where no database is known ahead of a run.
 const UNKNOWN_DIALECT: &str = "SQL";
 /// The chip where an unset variable or an empty field leaves no database to name.
 const NOT_SET: &str = "Not set";
@@ -76,43 +80,44 @@ const ROW_LIMIT_HINT: &str = "Rows past this are cut, and the result says so. 0 
 const TIMEOUT_HINT: &str = "The server stops the statement after this. 0 waits forever.";
 const SCHEMA_HINT: &str = "Postgres only: where unqualified names resolve.";
 
-/// What listing the connections came to.
-#[derive(Clone, PartialEq)]
-enum Listing {
-    Asking,
-    Listed(Vec<SqlConnection>),
-    Failed(String),
-}
-
-/// The bar over a SQL request: the dialect, the connection and Run.
+/// The bar over a SQL request: the database it reaches, the connection and Run.
 #[component]
 pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
     let workspace = use_context::<WorkspaceStore>();
     let session = use_context::<SessionStore>();
     let running = session.runs.read().running_for(&node_id).map(|run| run.run_id.clone());
     let connection = read_connection(&data);
-    let mut listing = use_signal(|| Listing::Asking);
     let mut picking = use_signal(|| false);
-    // Each url is read in the session's environment, so the picker names the product a
-    // `{{variable}}` url reaches there.
-    let list_call = EngineCall::SqlConnections {
-        environment: session_environment(session),
-        at: Some(node_id.clone()),
+    let mut clicked = use_signal(|| None::<ClickedToken>);
+    let places = workspace.connections.read().clone();
+    let environment = connections::environment(session);
+    // The connection a `{{db}}` names in the environment, so the picker marks the one a run reaches.
+    let mut reached = use_signal(|| None::<String>);
+    let current = if token_name(&connection).is_some() {
+        reached()
+    } else {
+        Some(connection.trim().to_owned())
     };
-    let mut ask = move |call: EngineCall| {
-        listing.set(Listing::Asking);
-        spawn(async move {
-            let answer = bridge::engine::<Vec<SqlConnection>>(call).await;
-            listing.set(match answer {
-                Ok(connections) => Listing::Listed(connections),
-                Err(error) => Listing::Failed(error.message),
+    let mut open_picker = {
+        let node_id = node_id.clone();
+        let connection = connection.clone();
+        let environment = environment.clone();
+        move || {
+            picking.set(true);
+            if token_name(&connection).is_none() {
+                return;
+            }
+            let call = EngineCall::SqlTarget {
+                connection: connection.clone(),
+                environment: environment.clone(),
+                at: Some(node_id.clone()),
+            };
+            spawn(async move {
+                let answer = bridge::engine::<SqlTarget>(call).await;
+                reached.set(answer.ok().and_then(|target| target.connection));
             });
-        });
+        }
     };
-    use_hook({
-        let call = list_call.clone();
-        move || ask(call)
-    });
     rsx! {
         div { class: "flex shrink-0 items-center gap-1.5 border-b border-line px-gutter py-2",
             "data-alert-anchor": "",
@@ -125,6 +130,7 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         placeholder: CONNECTION_PLACEHOLDER,
                         label: "Connection",
                         mono: true,
+                        on_token: move |token: ClickedToken| clicked.set(Some(token)),
                         on_commit: {
                             let node_id = node_id.clone();
                             let current = connection.clone();
@@ -136,15 +142,19 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         },
                     }
                 }
+                for token in clicked().into_iter() {
+                    TokenBox { key: "{token.name}", clicked: token.clone(), on_dismiss: move |()| clicked.set(None) }
+                }
                 IconButton {
                     id: "sql-connections",
                     label: PICK_CONNECTION_LABEL,
                     active: picking(),
                     onclick: move |_| {
-                        if !*picking.peek() {
-                            ask(list_call.clone());
+                        if *picking.peek() {
+                            picking.set(false);
+                        } else {
+                            open_picker();
                         }
-                        picking.toggle();
                     },
                     {glyph(icons::CARET_DOWN, ICON_SIZE, "")}
                 }
@@ -155,7 +165,7 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                         role: "listbox",
                         "aria-label": PICK_CONNECTION_LABEL,
                         tabindex: "-1",
-                        class: "surface-enter absolute top-full right-0 z-menu mt-1 flex max-h-80 w-96 flex-col overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover focus:outline-none",
+                        class: "surface-enter absolute top-full right-0 z-menu mt-1 flex max-h-80 w-[32rem] flex-col overflow-y-auto rounded-popover border border-line-strong bg-panel p-1 shadow-popover focus:outline-none",
                         // The list takes focus so Escape reaches it: WebKit leaves a clicked button unfocused.
                         onmounted: move |event| async move {
                             let _ = event.set_focus(true).await;
@@ -165,45 +175,67 @@ pub fn SqlRequestBar(node_id: String, data: Value, dirty: bool) -> Element {
                                 picking.set(false);
                             }
                         },
-                        match listing() {
-                            Listing::Asking => rsx! { p { class: "px-2 py-1.5 {NOTE}", "{LISTING}" } },
-                            Listing::Failed(message) => rsx! {
-                                p { id: "sql-connections-failed", class: "px-2 py-1.5 text-2xs text-danger", "{message}" }
-                            },
-                            Listing::Listed(connections) if connections.is_empty() => rsx! {
-                                p { class: "px-2 py-1.5 {NOTE}", "{NO_CONNECTIONS}" }
-                            },
-                            Listing::Listed(connections) => rsx! {
-                                for listed in connections {
-                                    button {
-                                        key: "{listed.name}",
-                                        r#type: "button",
-                                        role: "option",
-                                        "aria-selected": "{listed.name == connection}",
-                                        "data-connection": "{listed.name}",
-                                        title: "{listed.url}",
-                                        class: "flex w-full flex-col gap-0.5 rounded-sm px-2 py-1.5 text-left hover:bg-hover aria-selected:bg-selected",
-                                        onclick: {
-                                            let node_id = node_id.clone();
-                                            let name = listed.name.clone();
-                                            move |_| {
-                                                apply(workspace, &node_id, vec![edit_connection(&name)]);
-                                                picking.set(false);
-                                            }
-                                        },
-                                        span { class: "flex items-center gap-2",
-                                            {brand_glyph(listed.brand.as_deref(), ICON_SIZE, "")}
-                                            span { class: "min-w-0 flex-1 truncate font-mono text-xs text-ink", "{listed.name}" }
-                                            span { class: "shrink-0 text-2xs {brand_class(listed.brand.as_deref())}",
-                                                "{brand_label(listed.brand.as_deref())}"
-                                            }
+                        if places.is_empty() {
+                            p { class: "px-2 py-1.5 {NOTE}", "{NO_CONNECTIONS}" }
+                        }
+                        for place in places.iter().cloned() {
+                            div {
+                                key: "{place.name}",
+                                role: "option",
+                                "aria-selected": "{current.as_deref() == Some(place.name.as_str())}",
+                                "data-connection": "{place.name}",
+                                class: "group grid grid-cols-[1.25rem_minmax(0,1fr)_auto_1.75rem] items-center gap-2 rounded-sm pl-2 hover:bg-hover aria-selected:bg-hover",
+                                button {
+                                    r#type: "button",
+                                    class: "col-span-3 grid grid-cols-subgrid items-center py-1.5 text-left",
+                                    title: "{place.url}",
+                                    onclick: {
+                                        let node_id = node_id.clone();
+                                        let name = place.name.clone();
+                                        move |_| {
+                                            apply(workspace, &node_id, vec![edit_connection(&name)]);
+                                            picking.set(false);
                                         }
-                                        if let Some(label) = &listed.label {
-                                            span { class: "truncate text-2xs text-ink-dim", "{label}" }
+                                    },
+                                    {database_mark(if place.missing.is_empty() { place.database.as_deref() } else { None })}
+                                    span { class: "flex min-w-0 flex-col",
+                                        span { class: "truncate font-mono text-xs text-ink", "{place.name}" }
+                                        if let Some(label) = &place.label {
+                                            span { class: "truncate text-2xs text-ink-faint", "{label}" }
                                         }
                                     }
+                                    match place_reach(&place, environment.as_deref()) {
+                                        Ok(reach) => rsx! { span { class: "truncate text-right font-mono text-2xs text-ink-faint", "{reach}" } },
+                                        Err(why) => rsx! { span { class: "truncate text-right text-2xs text-warn", "{why}" } },
+                                    }
                                 }
+                                if current.as_deref() == Some(place.name.as_str()) {
+                                    IconButton {
+                                        id: "sql-connection-edit",
+                                        label: EDIT_CONNECTION,
+                                        onclick: {
+                                            let name = place.name.clone();
+                                            move |_| {
+                                                picking.set(false);
+                                                connections::open(workspace, session, &name);
+                                            }
+                                        },
+                                        {glyph(icons::RENAME, ICON_SIZE, "")}
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "-mx-1 my-1 h-px bg-line", role: "separator" }
+                        button {
+                            r#type: "button",
+                            id: "sql-connection-new",
+                            class: "flex h-control w-full items-center gap-2 rounded-sm px-2 text-left text-xs text-ink-dim hover:bg-hover hover:text-ink",
+                            onclick: move |_| {
+                                picking.set(false);
+                                connections::create(workspace);
                             },
+                            {glyph(icons::ADD, ICON_SIZE, "")}
+                            "{NEW_CONNECTION}"
                         }
                     }
                 }

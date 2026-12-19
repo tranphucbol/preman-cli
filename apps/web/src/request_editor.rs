@@ -320,7 +320,9 @@ pub fn RequestEditor(node_id: String) -> Element {
             }
         },
         SubTab::Settings => rsx! { SettingsPane { node_id: node_id.clone(), data: data.clone() } },
-        SubTab::Yaml | SubTab::Variables => rsx! { YamlPane { node_id: node_id.clone(), text: yaml } },
+        SubTab::Yaml | SubTab::Variables | SubTab::Connection | SubTab::UsedBy => {
+            rsx! { YamlPane { node_id: node_id.clone(), text: yaml } }
+        }
     };
 
     rsx! {
@@ -479,7 +481,7 @@ pub fn GroupEditor(node_id: String, collection: bool) -> Element {
     }
 }
 
-fn load_failure(message: &str, details: &[String]) -> Element {
+pub(crate) fn load_failure(message: &str, details: &[String]) -> Element {
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-gutter",
             p { class: "text-xs text-danger", "{message}" }
@@ -495,7 +497,7 @@ fn load_failure(message: &str, details: &[String]) -> Element {
 /// what failed on this request (a save, a send, its protos), here rather than in the corner
 /// (record 097).
 #[component]
-fn DocumentBanners(node_id: String, conflicted: bool, orphaned: Option<String>) -> Element {
+pub(crate) fn DocumentBanners(node_id: String, conflicted: bool, orphaned: Option<String>) -> Element {
     let session = use_context::<SessionStore>();
     let mut failure = session.failure;
     let still_there = orphaned.is_some();
