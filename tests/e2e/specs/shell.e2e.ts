@@ -19,7 +19,7 @@ const STATE_FILE = "state.json";
 const FIXTURE_ROW_COUNT = 7;
 const PING_MESSAGE = '"text": "ping"';
 const THEME_COUNT = 43;
-const SWATCH_COUNT = 10;
+const SWATCH_COUNT = 11;
 const COMPACT_ROW_LABEL = "24px row";
 const MISSING_FAMILY = "Preman Missing Mono";
 
