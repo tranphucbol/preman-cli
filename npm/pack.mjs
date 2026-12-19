@@ -66,6 +66,7 @@ copyFileSync(join(HERE, "launcher.cjs"), join(pkg, "bin", "preman.js"));
 chmodSync(join(pkg, "bin", "preman.js"), EXECUTABLE);
 copyFileSync(join(ROOT, "README.md"), join(pkg, "README.md"));
 copyFileSync(join(ROOT, "LICENSE"), join(pkg, "LICENSE"));
+copyFileSync(join(ROOT, "NOTICE"), join(pkg, "NOTICE"));
 writeFileSync(
   join(pkg, "package.json"),
   `${JSON.stringify(

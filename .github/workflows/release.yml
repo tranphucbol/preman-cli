@@ -152,7 +152,7 @@ jobs:
           sudo apt-get install -y musl-tools
           echo "CC_$(echo '${{ matrix.target }}' | tr '-' '_')=musl-gcc" >> "$GITHUB_ENV"
       # One directory per target: `npm/pack.mjs` reads this layout, and the release attaches an
-      # archive of each: the binary, README, LICENSE and the google protos it looks for beside
+      # archive of each: the binary, README, LICENSE, NOTICE and the google protos it looks for beside
       # itself (`bundled_proto_root`). `PREMAN_VERSION` names the archive.
       - name: Build, stage and archive the binary
         shell: bash

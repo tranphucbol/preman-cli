@@ -2,7 +2,7 @@
   "name": "preman-workspace",
   "private": true,
   "description": "Workspace root for the JavaScript the Rust build bundles: the editor island and the script sandbox",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "workspaces": [
     "apps/web/island",
