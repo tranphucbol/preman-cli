@@ -120,6 +120,10 @@ cargo xtask media
 Records the scenes in `tests/e2e/media/` from the built app into `apps/desktop/media/*.gif`. It
 needs `ffmpeg`. Each GIF must stay under 2 MiB and 25 seconds. Commit the GIFs with the change.
 
+`cargo xtask evidence --spec ./media/<scene>.e2e.ts` records a scene in the headless box instead,
+at 30 fps and outside the repo, for a pull request's evidence video; see
+[ui-evidence.md](ui-evidence.md).
+
 ## Fixtures
 
 - `tests/fixtures/ws/` - the gRPC workspace and its `.proto`; several suites assert its exact

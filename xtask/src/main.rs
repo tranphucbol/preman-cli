@@ -31,6 +31,10 @@ usage: cargo xtask <command> [arguments]   (steps run from the repository root; 
   media [--theme <id>] [wdio args]
                         the e2e binary, then the README scenes in <id> (default catppuccin-dark)
                         -> apps/desktop/media/*.gif, copied over docs/media/ when all pass
+  evidence [--out <dir>] [--scale 1|2] [--theme <id>] [wdio args]
+                        `media` in the headless box, its window grabbed at 30 fps and drawn at
+                        <scale> (default 2): <scene>.mp4, .gif and any screenshots -> <dir>
+                        (default a temp directory); the README's GIFs are not touched
   dist [--target <triple>] [--out <dir>]
                         release CLI, staged as <out>/cli/<triple>/ and archived with the google
                         protos as <out>/archive/preman-<version>-<triple>.{tar.gz,zip};
@@ -97,6 +101,22 @@ const MEDIA_OUT: &str = "apps/desktop/media";
 /// What the README shows (record 080).
 const README_MEDIA: &str = "docs/media";
 const GIF_EXTENSION: &str = "gif";
+/// Read by `tests/e2e/media/record.ts`: where a scene's MP4 goes, and its GIF instead of
+/// `MEDIA_OUT`.
+const VIDEO_DIR_ENV: &str = "PREMAN_MEDIA_VIDEO_DIR";
+const GIF_DIR_ENV: &str = "PREMAN_MEDIA_GIF_DIR";
+const EVIDENCE_OUT_FLAG: &str = "--out";
+const EVIDENCE_SCALE_FLAG: &str = "--scale";
+const EVIDENCE_PREFIX: &str = "preman-evidence-";
+const BOX_EVIDENCE: &str = "/evidence";
+/// GTK's window scale: 2 draws the page at twice its CSS pixels, so the text stays sharp in a
+/// video a reviewer watches at full width.
+const GDK_SCALE_ENV: &str = "GDK_SCALE";
+const EVIDENCE_SCALE: &str = "2";
+/// Read by `tests/e2e/docker/entrypoint.sh`; the display must hold the app's window at its scale.
+const SCREEN_ENV: &str = "PREMAN_E2E_SCREEN";
+const EVIDENCE_SCREEN_1X: &str = "1920x1200x24";
+const EVIDENCE_SCREEN_2X: &str = "3840x2400x24";
 
 type Result<T = ()> = std::result::Result<T, String>;
 
@@ -116,6 +136,7 @@ fn main() -> ExitCode {
         "e2e" => e2e(&args),
         "perf" => perf(&args),
         "media" => media(&args),
+        "evidence" => evidence(&args),
         "dist" => dist(&args),
         "npm" => pack(&args),
         "codegen" => codegen(&args),
@@ -308,14 +329,7 @@ fn e2e(args: &[String]) -> Result {
 fn headless(args: &[String]) -> Result {
     let workers = headless_workers()?;
     eprintln!("==> {workers} worker(s) in the headless box");
-    let compose = root().join(HEADLESS_COMPOSE);
-    let mut command = tool("docker");
-    command
-        .args(["compose", "-f"])
-        .arg(&compose)
-        .args(["-p", &headless_project()])
-        .args(["run", "--rm", "--build"])
-        .args(["-e", &format!("{WORKERS_ENV}={workers}")]);
+    let mut command = headless_box(workers)?;
     if let Some(shots) = env::var_os(SCREENSHOT_ENV).filter(|dir| !dir.is_empty()) {
         let shots = PathBuf::from(shots);
         fs::create_dir_all(&shots).map_err(|error| format!("{}: {error}", shots.display()))?;
@@ -326,10 +340,58 @@ fn headless(args: &[String]) -> Result {
     }
     command
         .args([HEADLESS_SERVICE, "cargo", "xtask", "e2e"])
-        .args(args)
+        .args(args);
+    run(&mut command)
+}
+
+/// `docker compose run` of the headless box with `workers` displays, up to the service name.
+fn headless_box(workers: usize) -> Result<Command> {
+    let compose = root().join(HEADLESS_COMPOSE);
+    let mut command = tool("docker");
+    command
+        .args(["compose", "-f"])
+        .arg(&compose)
+        .args(["-p", &headless_project()])
+        .args(["run", "--rm", "--build"])
+        .args(["-e", &format!("{WORKERS_ENV}={workers}")])
         .env("DX_VERSION", locked_version(DIOXUS_CRATE)?)
         .env("BUN_VERSION", read(BUN_VERSION_FILE)?.trim());
-    run(&mut command)
+    Ok(command)
+}
+
+/// A media scene recorded in the headless box as evidence for a pull request (record 132): the
+/// recorder grabs the window at 30 frames a second there, and everything it writes goes to
+/// `--out` (a temp directory by default), never to the README's GIFs.
+fn evidence(args: &[String]) -> Result {
+    let out = match flag(args, EVIDENCE_OUT_FLAG)? {
+        Some(dir) => PathBuf::from(dir),
+        None => env::temp_dir().join(format!("{EVIDENCE_PREFIX}{}", std::process::id())),
+    };
+    let scale = flag(args, EVIDENCE_SCALE_FLAG)?.unwrap_or(EVIDENCE_SCALE);
+    let screen = match scale {
+        "1" => EVIDENCE_SCREEN_1X,
+        "2" => EVIDENCE_SCREEN_2X,
+        other => return Err(format!("{EVIDENCE_SCALE_FLAG} is 1 or 2, not `{other}`")),
+    };
+    let passed = without_flag(&without_flag(args, EVIDENCE_OUT_FLAG), EVIDENCE_SCALE_FLAG);
+    fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    let out = out
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", out.display()))?;
+    let mut command = headless_box(1)?;
+    command
+        .arg("-v")
+        .arg(format!("{}:{BOX_EVIDENCE}", out.display()))
+        .args(["-e", &format!("{VIDEO_DIR_ENV}={BOX_EVIDENCE}")])
+        .args(["-e", &format!("{GIF_DIR_ENV}={BOX_EVIDENCE}")])
+        .args(["-e", &format!("{SCREENSHOT_ENV}={BOX_EVIDENCE}")])
+        .args(["-e", &format!("{GDK_SCALE_ENV}={scale}")])
+        .args(["-e", &format!("{SCREEN_ENV}={screen}")])
+        .args([HEADLESS_SERVICE, "cargo", "xtask", "media"])
+        .args(passed);
+    run(&mut command)?;
+    eprintln!("==> evidence in {}", out.display());
+    Ok(())
 }
 
 /// Docker's project name, so each checkout keeps its own build output and node_modules volumes.
@@ -423,6 +485,10 @@ fn media(args: &[String]) -> Result {
     }
     e2e_build(&[])?;
     run(&mut wdio("wdio.media.conf.ts", &vars, &passed))?;
+    // An evidence run writes its GIFs elsewhere and leaves the README's alone.
+    if env::var_os(GIF_DIR_ENV).is_some_and(|dir| !dir.is_empty()) {
+        return Ok(());
+    }
     copy_gifs(MEDIA_OUT, README_MEDIA)
 }
 

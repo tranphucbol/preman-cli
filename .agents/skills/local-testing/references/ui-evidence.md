@@ -29,24 +29,36 @@ Pick by what the change is, not by what is easier to shoot.
   it polls, a drag): a recorded clip. Never a row of screenshots standing in for motion; the
   reviewer cannot see what happened between them. When the change fixes a flow, record the base too.
 
-A clip is a throwaway scene spec beside the README's (`tests/e2e/media/`), recorded by the same
-recorder, with its output sent outside the repo:
+A clip is one continuous recording of the flow, made in the headless Linux box (record 098) by
+`cargo xtask evidence`: ffmpeg grabs the app's window off the virtual display at 30 fps, at 2x
+scale, so transitions, fades and the response arriving are all in it (record 132). Do not record
+evidence with `cargo xtask media` on macOS: that recorder takes WebDriver snapshots at one or two a
+second, and the script rejects the result as a slideshow.
+
+Write the flow as a throwaway scene spec beside the README's (`tests/e2e/media/`), and mark each
+moment a caption or a highlight should line up with:
 
 ```ts
 // tests/e2e/media/evidence.e2e.ts - delete it once the video is built
-import { ROW_SELECTOR } from "../support.js";
-import { clickVisibly, pause, scene } from "./record.js";
-import { ready, waitForOk, waitForTab } from "./steps.js";
+import { clickVisibly, moment, pause, pressVisibly, scene } from "./record.js";
+import { openFromPalette, ready, waitForOk, waitForTab } from "./steps.js";
 
 describe("evidence", () => {
-  it("rename", async () => {
-    await scene("rename", {
+  it("palette-send", async () => {
+    await scene("palette-send", {
       setup: ready,
       async run() {
-        await clickVisibly(`${ROW_SELECTOR}[data-node-id$="/Login.request.yaml"]`);
+        await moment("palette");
+        await openFromPalette("login");
         await waitForTab("Login");
+        await moment("opened", "#request-send");
         await pause();
-        // ...the actions the change is about, through clickVisibly, typeSlowly, pressVisibly
+        await pressVisibly("Mod+Enter");
+        await waitForOk();
+        await pause();
+        await clickVisibly("#response-tab-tests");
+        await moment("tests", "#response-tab-tests");
+        await pause(1200);
       },
     });
   });
@@ -55,20 +67,24 @@ describe("evidence", () => {
 
 ```sh
 T=$(mktemp -d)
-PREMAN_MEDIA_VIDEO_DIR="$T" PREMAN_MEDIA_GIF_DIR="$T" PREMAN_SCREENSHOT_DIR="$T" \
-  cargo xtask media --spec ./media/evidence.e2e.ts
+cargo xtask evidence --out "$T/rec" --spec ./media/evidence.e2e.ts
 ```
 
-`$T/rename.mp4` is the clip. `PREMAN_MEDIA_GIF_DIR` keeps its GIF out of `apps/desktop/media`, so
-`git status` stays clean of README media. The recorder shows clicks and key presses on screen, and
-its scene must stay under 25 s. The scene runs on the media workspace (`admin-api`, a copy of
-`tests/fixtures/http-ws` with a local server) in `catppuccin-dark`. A still the same spec takes with
-`browser.saveScreenshot(join(process.env.PREMAN_SCREENSHOT_DIR!, "after.png"))` matches the clip's
-scene.
+`$T/rec/palette-send.mp4` is the clip, and `palette-send.moments.json` holds each `moment()`: its
+second in the clip and, when given a selector, the element's box in CSS pixels with the window's
+`viewport`. Those become the manifest's caption times and marks, so nothing is guessed from
+pixels. `--scale 1` records at 1x when 2x is too heavy for the machine.
 
-To point at an element, read its box in the spec rather than guessing pixels:
-`await $("#response-tab-tests").getLocation()` and `getSize()`, or `getBoundingClientRect()` through
-`browser.execute`, plus `window.innerWidth` for the slide's `viewport`.
+- The box runs the app on WebKitGTK with Liberation fonts, so text renders a little differently
+  from macOS. That is fine for a flow; for a pixel-level state on macOS, take stills there.
+- Give `--out` a directory that did not exist before. Docker Desktop can keep a stale mount of a
+  directory deleted and recreated under the same name, and the run then fails on `/evidence`.
+- The recorder draws clicks and key presses on screen (`clickVisibly`, `pressVisibly`,
+  `typeSlowly`). The scene runs on the media workspace (`admin-api`, a copy of
+  `tests/fixtures/http-ws` with a local server) in `catppuccin-dark`.
+- A still from the same spec, `browser.saveScreenshot(join(process.env.PREMAN_SCREENSHOT_DIR!,
+"after.png"))`, lands in the same `--out` directory.
+- Nothing is written to `apps/desktop/media` or `docs/media`; `git status` shows only the spec.
 
 ## 3. Slides
 
@@ -101,6 +117,9 @@ point in meaning, not labels: "Long names now keep their extension visible", not
 strip". Write it from what the slide shows. It sits in a fixed strip below the slide and never
 covers it.
 
+A clip gets one caption per step of the flow instead of one subtitle: each caption changes when the
+clip reaches the step it names, timed from `moments.json`.
+
 ## 5. Render
 
 The manifest lists the slides in order; paths are relative to it, and it belongs in the temp
@@ -117,11 +136,36 @@ directory with the pictures:
       "highlight": [{ "x": 120, "y": 40, "w": 260, "h": 44, "label": "full name" }],
       "subtitle": "Long names now keep their extension visible"
     },
-    { "clip": "rename.mp4", "subtitle": "Renaming a request updates its tab at once" },
     { "text": "The light theme was not captured", "subtitle": "Light theme tabs use the same rule, unchecked" }
   ]
 }
 ```
+
+A chain of actions is usually one clip slide on its own:
+
+```json
+{
+  "out": "out",
+  "slides": [
+    {
+      "clip": "rec/palette-send.mp4",
+      "speed": 0.75,
+      "viewport": 1200,
+      "captions": [
+        { "from": 0, "to": 3.4, "text": "Open Login from the command palette" },
+        { "from": 3.4, "to": 5.4, "text": "Ctrl+Enter sends it and the response arrives" },
+        { "from": 5.4, "text": "The Tests tab lists the checks that passed" }
+      ],
+      "marks": [{ "at": 5.71, "for": 1.6, "x": 452, "y": 441, "w": 59, "h": 32, "label": "Tests" }]
+    }
+  ]
+}
+```
+
+Caption and mark times are seconds of the clip as recorded, read from `moments.json`; `speed`
+below 1 replays the whole clip slower and the script scales the times with it. A mark is a
+highlight box that fades in at `at` and out after `for` seconds; its box is the moment's, in CSS
+pixels of `viewport`. Put a mark only where the element is already on screen at that second.
 
 ```sh
 node .agents/skills/local-testing/scripts/evidence_video.mjs "$T/evidence.json"
@@ -134,7 +178,9 @@ arrive; slides fade into one another, and a clip plays in the slide area with it
 
 Each slide holds at least one second for every three words it adds (its subtitle, and any text or
 label the previous slide did not have; words inside a screenshot do not count), and never less than
-two seconds. `"hold"` lengthens a slide; nothing shortens one below what its words need.
+two seconds. `"hold"` lengthens a slide; nothing shortens one below what its words need. On a
+clip, each caption's window at the replay speed must give its words that time; the script says
+which caption is short and suggests a later `to`, fewer words or a lower `speed`.
 
 `out/` gets `evidence.mp4`, `evidence.gif`, `check-NN.png` (one frame per slide) and `holds.txt`.
 
@@ -143,6 +189,10 @@ two seconds. `"hold"` lengthens a slide; nothing shortens one below what its wor
 - The script measures each slide's hold from the encoded file, by matching its frames against the
   slide, not by trusting the plan or a still-frame detector (which counts the end of a fade as
   still). It exits 1 and marks the slide `TOO SHORT` when a hold falls under what its words need.
+  A clip gets one row per caption.
+- It checks that each clip moves: the longest unbroken run of changed frames must last at least
+  0.15 s. A fade or a pane sliding in does; a snapshot recording, where the picture jumps once a
+  second, does not, and the script refuses it and names `cargo xtask evidence`.
 - Open every `check-NN.png`. They are 720 px wide, about the size the PR shows: the subtitle reads,
   covers nothing, and each highlight is on the thing it names.
 - Fix the manifest and render again until both hold. If the render cannot be made to work, say so in

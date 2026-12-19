@@ -13,12 +13,18 @@
 //       { "image": "before.png", "subtitle": "The tab strip cut long names at eight characters" },
 //       { "image": "after.png", "subtitle": "Long names now keep their extension visible",
 //         "highlight": [{ "x": 120, "y": 40, "w": 260, "h": 44, "label": "full name" }] },
-//       { "clip": "rename.mp4", "subtitle": "Renaming a request updates its tab at once" },
+//       { "clip": "send.mp4", "speed": 0.75, "viewport": 1200,
+//         "captions": [{ "from": 0, "to": 1.7, "text": "Open Login from the palette" },
+//                      { "from": 1.7, "text": "Send it; the response fades in" }],
+//         "marks": [{ "at": 1.7, "for": 1.2, "x": 1043, "y": 118, "w": 75, "h": 30, "label": "Send" }] },
 //       { "text": "The dark theme's tab colour was not captured", "subtitle": "..." } ] }
-// Highlight boxes are in the image's own pixels, or in CSS pixels when the slide gives "viewport":
-// the page's width in CSS pixels (window.innerWidth) when the screenshot was taken, so a rect from
-// getBoundingClientRect() goes in as it is. An optional "hold" (seconds) raises a slide's hold; it
-// never drops below what the slide's words need.
+// Highlight and mark boxes are in the image's or the clip's own pixels, or in CSS pixels when the
+// slide gives "viewport": the page's width in CSS pixels (window.innerWidth) at capture, so a rect
+// from getBoundingClientRect() or a recorder moment goes in as it is. A clip takes one "subtitle"
+// or "captions" that change while it plays; caption and mark times are seconds of the clip as
+// recorded, and "speed" below 1 replays it slower. An optional "hold" (seconds) raises a slide's
+// hold; it never drops below what the slide's words need. A clip that changes fewer than 15 frames
+// in its busiest second is a slideshow, not a recording, and fails.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
@@ -52,14 +58,27 @@ const WORDS_PER_SECOND = 3;
 const MIN_HOLD = 2;
 const HOLD_MARGIN = 0.5;
 const CLIP_TAIL = 1;
+const MARK_HOLD = 1.5;
+const MARK_FADE = 0.25;
+// Two frames of one recording differ when their PSNR falls under this: a still screen encodes at
+// 70 dB or more, a fade or a moving pointer at 62 or less.
+const CHANGE_DB = 66;
+// A recording at its real frame rate changes on every frame while something moves, so a fade or a
+// gliding pointer makes a long unbroken run. A loop of snapshots changes once per snapshot, a run of
+// one or two frames however fast it is encoded.
+const MIN_MOTION_SECONDS = 0.15;
 
 const GIF_WIDTH = 960;
-const GIF_FPS = 12;
+const GIF_FPS = 20;
 const GIF_MAX_BYTES = 10 * 1024 * 1024;
 const CHECK_WIDTH = 720;
-// A frame matches its slide while it is within this many dB of the best match: x264 settles over the
-// first frames after a fade (about 3 dB), while a fade's second frame already falls 6 dB or more.
-const MATCH_DB = 3;
+// A slide's hold is the run of frames around its middle that match its still, walking outward until
+// the score drops by this much from one frame to the next: x264 lifts or lowers a held frame by up to
+// about 3 dB as the rest of the picture settles, while the first frame of a fade or a cut falls 6 dB
+// or more.
+const STEP_DB = 4.5;
+// The middle frame matches at all when it scores within this many dB of the window's best frame.
+const MATCH_DB = 10;
 const INFINITE_PSNR = 99;
 
 const CHROME_CANDIDATES = [
@@ -99,7 +118,7 @@ function probe(path) {
       "-select_streams",
       "v:0",
       "-show_entries",
-      "stream=width,height:format=duration",
+      "stream=width,height,r_frame_rate:format=duration",
       "-of",
       "json",
       path,
@@ -109,7 +128,15 @@ function probe(path) {
   const info = JSON.parse(stdout);
   const stream = info.streams?.[0];
   if (!stream) fail(`${path} has no video or image stream`);
-  return { width: stream.width, height: stream.height, duration: Number(info.format?.duration ?? 0) };
+  const [num, den] = String(stream.r_frame_rate ?? "0/1")
+    .split("/")
+    .map(Number);
+  return {
+    width: stream.width,
+    height: stream.height,
+    duration: Number(info.format?.duration ?? 0),
+    fps: den ? num / den : 0,
+  };
 }
 
 const escape = (text) =>
@@ -149,9 +176,10 @@ function boxes(highlights, place) {
     .join("");
 }
 
-function page(body, subtitle) {
+/** A slide as a page. A transparent page is an overlay: only its boxes and labels are drawn. */
+function page(body, subtitle, transparent = false) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;width:${WIDTH}px;height:${HEIGHT}px;overflow:hidden;background:${BACKGROUND};
+html,body{margin:0;width:${WIDTH}px;height:${HEIGHT}px;overflow:hidden;background:${transparent ? "transparent" : BACKGROUND};
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Inter",Roboto,sans-serif}
 .area{position:absolute;left:0;top:0;width:${WIDTH}px;height:${AREA}px;overflow:hidden}
 .area img{position:absolute;border-radius:6px;box-shadow:0 6px 28px rgba(0,0,0,.45)}
@@ -164,10 +192,12 @@ html,body{margin:0;width:${WIDTH}px;height:${HEIGHT}px;overflow:hidden;backgroun
 .strip{position:absolute;left:0;top:${AREA}px;width:${WIDTH}px;height:${STRIP}px;background:${STRIP_BACKGROUND};
   display:flex;align-items:center;justify-content:center;color:${SUBTITLE_COLOUR};
   font-size:${SUBTITLE_PX}px;font-weight:500;letter-spacing:.01em}
-</style></head><body>${body ? `<div class="area">${body}</div>` : ""}<div class="strip">${escape(subtitle ?? "")}</div></body></html>`;
+</style></head><body>${body ? `<div class="area">${body}</div>` : ""}${
+    transparent ? "" : `<div class="strip">${escape(subtitle ?? "")}</div>`
+  }</body></html>`;
 }
 
-function shoot(browser, html, png) {
+function shoot(browser, html, png, transparent = false) {
   const file = png.replace(/\.png$/, ".html");
   writeFileSync(file, html);
   run(
@@ -177,6 +207,7 @@ function shoot(browser, html, png) {
       "--disable-gpu",
       "--hide-scrollbars",
       "--force-device-scale-factor=1",
+      ...(transparent ? ["--default-background-color=00000000"] : []),
       `--window-size=${WIDTH},${HEIGHT}`,
       `--screenshot=${png}`,
       pathToFileURL(file).href,
@@ -201,11 +232,32 @@ function load(manifestPath) {
   if (slides.length > WARN_SLIDES) console.warn(`warning: ${slides.length} slides; drop the ones that change nothing`);
   slides.forEach((slide, index) => {
     const kinds = ["image", "clip", "text"].filter((kind) => slide[kind]);
-    if (kinds.length !== 1) fail(`slide ${index + 1} needs exactly one of image, clip or text`);
-    if (!slide.subtitle) fail(`slide ${index + 1} has no subtitle`);
-    if (words(slide.subtitle).length > MAX_SUBTITLE_WORDS)
-      fail(`slide ${index + 1}'s subtitle is over ${MAX_SUBTITLE_WORDS} words; say one thing`);
-    if (slide.highlight && !slide.image) fail(`slide ${index + 1}: only an image slide takes highlights`);
+    const n = index + 1;
+    if (kinds.length !== 1) fail(`slide ${n} needs exactly one of image, clip or text`);
+    const captions = slide.captions ?? [];
+    if (captions.length && !slide.clip) fail(`slide ${n}: only a clip slide takes captions`);
+    if (captions.length && slide.subtitle)
+      fail(`slide ${n}: a clip with captions takes no subtitle; caption its start`);
+    if (!captions.length && !slide.subtitle) fail(`slide ${n} has no subtitle`);
+    for (const text of [slide.subtitle, ...captions.map((caption) => caption.text)])
+      if (words(text).length > MAX_SUBTITLE_WORDS)
+        fail(`slide ${n}: "${text}" is over ${MAX_SUBTITLE_WORDS} words; say one thing`);
+    captions.forEach((caption, at) => {
+      if (typeof caption.from !== "number" || !caption.text) fail(`slide ${n}: a caption needs "from" and "text"`);
+      if (caption.to !== undefined && !(caption.to > caption.from))
+        fail(`slide ${n}: "${caption.text}" ends before it starts`);
+      const previous = captions[at - 1];
+      if (previous && (previous.to === undefined || caption.from < previous.to))
+        fail(
+          `slide ${n}: "${caption.text}" starts before "${previous.text}" ends; captions come one at a time, in order`,
+        );
+    });
+    if (slide.highlight && !slide.image) fail(`slide ${n}: only an image slide takes highlights`);
+    if (slide.marks && !slide.clip) fail(`slide ${n}: only a clip slide takes marks; an image takes highlights`);
+    for (const mark of slide.marks ?? [])
+      if (!["at", "x", "y", "w", "h"].every((key) => typeof mark[key] === "number"))
+        fail(`slide ${n}: a mark needs numbers at, x, y, w and h`);
+    if (slide.speed !== undefined && !(slide.speed > 0)) fail(`slide ${n}: speed must be above 0`);
     for (const key of ["image", "clip"]) if (slide[key]) slide[key] = resolve(base, slide[key]);
     for (const key of ["image", "clip"])
       if (slide[key] && !existsSync(slide[key])) fail(`${slide[key]} does not exist`);
@@ -219,6 +271,96 @@ function addedWords(slide, previous) {
   const before = new Set((previous?.highlight ?? []).map((h) => h.label).filter(Boolean));
   const labels = (slide.highlight ?? []).map((h) => h.label).filter((label) => label && !before.has(label));
   return [slide.subtitle, slide.text, ...labels].reduce((sum, text) => sum + words(text).length, 0);
+}
+
+const still = (path, seconds) => ["-loop", "1", "-framerate", String(FPS), "-t", String(seconds), "-i", path];
+const STRIP_CROP = `crop=${WIDTH}:${STRIP}:0:${AREA}`;
+
+/** A clip slide: the recording plays in the slide area, its marks fade in and out over it at their
+ * moments, and the strip below shows the subtitle or whichever caption is due. */
+function clipSegment(browser, step, work, full, segment) {
+  const { slide, name, into, speed, captions, marks } = step;
+  const duration = into + step.hold + step.outOf;
+  // The strip alone is the slide's still: the clip's own frames change above it.
+  shoot(browser, page("", slide.subtitle ?? ""), full);
+  const inputs = ["-i", slide.clip];
+  const graph = [
+    `[0:v]${speed === 1 ? "" : `setpts=PTS/${speed},`}` +
+      `scale=${WIDTH - 2 * PADDING}:${AREA - 2 * PADDING}:force_original_aspect_ratio=decrease,` +
+      `pad=${WIDTH}:${AREA}:(ow-iw)/2:(oh-ih)/2:color=${BACKGROUND},${NORMALISE},` +
+      `tpad=start_mode=clone:start_duration=${into}:stop_mode=clone:stop_duration=${step.tail + step.outOf}[c0]`,
+  ];
+  let area = "[c0]";
+  const place = fit(step.clip);
+  const unit = slide.viewport ? step.clip.width / slide.viewport : 1;
+  marks.forEach((mark, index) => {
+    const png = join(work, `${name}-mark-${index + 1}.png`);
+    shoot(browser, page(boxes([mark], { ...place, scale: place.scale * unit }), "", true), png, true);
+    inputs.push(...still(png, duration));
+    const start = into + mark.from;
+    const end = into + mark.to;
+    graph.push(
+      `[${index + 1}:v]crop=${WIDTH}:${AREA}:0:0,format=rgba,` +
+        `fade=t=in:st=${start}:d=${MARK_FADE}:alpha=1,fade=t=out:st=${end - MARK_FADE}:d=${MARK_FADE}:alpha=1[m${index}]`,
+      `${area}[m${index}]overlay=shortest=1[c${index + 1}]`,
+    );
+    area = `[c${index + 1}]`;
+  });
+  let input = marks.length + 1;
+  inputs.push(...still(full, duration));
+  graph.push(`[${input}:v]${STRIP_CROP},${NORMALISE}[s0]`);
+  let strip = "[s0]";
+  captions.forEach((caption, index) => {
+    caption.png = join(work, `${name}-caption-${index + 1}.png`);
+    shoot(browser, page("", caption.text), caption.png);
+    input += 1;
+    inputs.push(...still(caption.png, duration));
+    // A caption that runs to the end of the slide stays on through the fade out.
+    const end = caption.to >= step.hold ? duration : into + caption.to;
+    graph.push(
+      `[${input}:v]${STRIP_CROP},${NORMALISE}[k${index}]`,
+      `${strip}[k${index}]overlay=enable='between(t,${into + caption.from},${end})'[s${index + 1}]`,
+    );
+    strip = `[s${index + 1}]`;
+  });
+  graph.push(`${area}${NORMALISE}[a]`, `[a]${strip}vstack,trim=duration=${duration}[v]`);
+  run(
+    "ffmpeg",
+    ["-y", "-v", "error", ...inputs, "-filter_complex", graph.join(";"), "-map", "[v]", "-an", ...ENCODE, segment],
+    `segment ${name}`,
+  );
+  step.duration = duration;
+}
+
+/** Seconds of the clip's longest unbroken run of frames that each differ from the one before. */
+function motion(path, fps) {
+  const stats = `${path}.motion.psnr`;
+  run(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-i",
+      path,
+      "-i",
+      path,
+      "-filter_complex",
+      `[0:v]trim=start_frame=1,setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[a][b]psnr=stats_file='${stats}':shortest=1`,
+      "-f",
+      "null",
+      "-",
+    ],
+    `motion of ${path}`,
+  );
+  const frames = scores(stats);
+  rmSync(stats, { force: true });
+  let streak = 0;
+  let longest = 0;
+  for (const score of frames) {
+    streak = score < CHANGE_DB ? streak + 1 : 0;
+    longest = Math.max(longest, streak);
+  }
+  return longest / (fps || FPS);
 }
 
 function main() {
@@ -239,8 +381,41 @@ function main() {
     const name = `slide-${String(index + 1).padStart(2, "0")}`;
     if (slide.clip) {
       const clip = probe(slide.clip);
-      const tail = Math.max(CLIP_TAIL, needed - clip.duration, (slide.hold ?? 0) - clip.duration);
-      return { slide, name, into, outOf, needed, hold: clip.duration + tail, clip, tail, lead: into };
+      const moving = motion(slide.clip, clip.fps);
+      if (moving < MIN_MOTION_SECONDS)
+        fail(
+          `slide ${index + 1}: ${slide.clip} never moves for more than ${moving.toFixed(2)} s in a row, a slideshow ` +
+            `of snapshots and not a recording; record the flow with \`cargo xtask evidence\``,
+        );
+      const speed = slide.speed ?? 1;
+      const length = clip.duration / speed;
+      const captions = (slide.captions ?? []).map((caption) => ({
+        text: caption.text,
+        from: caption.from / speed,
+        to: caption.to === undefined ? undefined : caption.to / speed,
+        needed: words(caption.text).length / WORDS_PER_SECOND,
+      }));
+      // The last frame holds until the last caption has been on long enough to read.
+      const reach = Math.max(
+        0,
+        ...captions.map((caption) => caption.to ?? caption.from + caption.needed + HOLD_MARGIN),
+      );
+      const tail = Math.max(CLIP_TAIL, needed - length, reach - length, (slide.hold ?? 0) - length);
+      const hold = length + tail;
+      for (const caption of captions) {
+        caption.to = Math.min(caption.to ?? hold, hold);
+        if (caption.to - caption.from + 1e-6 < caption.needed)
+          fail(
+            `slide ${index + 1}: "${caption.text}" shows ${(caption.to - caption.from).toFixed(1)} s but its words need ` +
+              `${caption.needed.toFixed(1)} s; give it a later "to", fewer words, or a lower "speed"`,
+          );
+      }
+      const marks = (slide.marks ?? []).map((mark) => ({
+        ...mark,
+        from: mark.at / speed,
+        to: Math.min(hold, mark.at / speed + (mark.for ?? MARK_HOLD)),
+      }));
+      return { slide, name, into, outOf, needed, hold, clip, tail, lead: into, speed, captions, marks, moving };
     }
     const hold = Math.max(MIN_HOLD, needed + HOLD_MARGIN, slide.hold ?? 0);
     const marked = Boolean(slide.highlight?.length);
@@ -253,39 +428,7 @@ function main() {
     const segment = join(work, `${name}.mp4`);
     const full = join(work, `${name}.png`);
     if (slide.clip) {
-      // The strip alone is the slide's still: the clip's own frames change under it.
-      shoot(browser, page("", slide.subtitle), full);
-      const duration = step.into + step.hold + step.outOf;
-      const area =
-        `[0:v]scale=${WIDTH - 2 * PADDING}:${AREA - 2 * PADDING}:force_original_aspect_ratio=decrease,` +
-        `pad=${WIDTH}:${AREA}:(ow-iw)/2:(oh-ih)/2:color=${BACKGROUND},${NORMALISE},` +
-        `tpad=start_mode=clone:start_duration=${step.into}:stop_mode=clone:stop_duration=${step.tail + step.outOf}[clip];` +
-        `[1:v]crop=${WIDTH}:${STRIP}:0:${AREA},${NORMALISE}[strip];[clip][strip]vstack,trim=duration=${duration}[v]`;
-      run(
-        "ffmpeg",
-        [
-          "-y",
-          "-v",
-          "error",
-          "-i",
-          slide.clip,
-          "-loop",
-          "1",
-          "-t",
-          String(duration),
-          "-i",
-          full,
-          "-filter_complex",
-          area,
-          "-map",
-          "[v]",
-          "-an",
-          ...ENCODE,
-          segment,
-        ],
-        `segment ${name}`,
-      );
-      step.duration = duration;
+      clipSegment(browser, step, work, full, segment);
       continue;
     }
     let body;
@@ -406,14 +549,35 @@ function main() {
       ],
       `check frame ${index + 1}`,
     );
-    const measured = measure(video, join(work, `${step.name}.png`), step, Boolean(step.slide.clip));
-    const ok = measured + 1 / FPS >= step.needed;
-    if (!ok) short += 1;
-    rows.push(
-      `${String(index + 1).padStart(2)}  ${step.slide.clip ? "clip " : step.slide.text ? "text " : "image"}  ` +
-        `words ${String(Math.round(step.needed * WORDS_PER_SECOND)).padStart(2)}  needs ${step.needed.toFixed(1)} s  ` +
-        `holds ${measured.toFixed(1)} s  ${ok ? "ok" : "TOO SHORT"}  ${step.slide.subtitle}`,
-    );
+    const kind = step.slide.clip ? `clip ${step.moving.toFixed(1)} s` : step.slide.text ? "text" : "image";
+    const row = (needed, measured, text) => {
+      const ok = measured + 1 / FPS >= needed;
+      if (!ok) short += 1;
+      rows.push(
+        `${String(index + 1).padStart(2)}  ${kind.padEnd(11)}  ` +
+          `words ${String(Math.round(needed * WORDS_PER_SECOND)).padStart(2)}  needs ${needed.toFixed(1)} s  ` +
+          `holds ${measured.toFixed(1)} s  ${ok ? "ok" : "TOO SHORT"}  ${text}`,
+      );
+    };
+    const stripOnly = Boolean(step.slide.clip);
+    if (step.captions?.length) {
+      // Each caption is read on its own: its hold is the run of frames whose strip shows it.
+      for (const caption of step.captions) {
+        const from = step.start + step.into + caption.from;
+        const to = step.start + step.into + caption.to;
+        row(
+          caption.needed,
+          measure(video, caption.png, `${step.name}-${from.toFixed(2)}`, from, to, stripOnly),
+          caption.text,
+        );
+      }
+    } else {
+      row(
+        step.needed,
+        measure(video, join(work, `${step.name}.png`), step.name, step.from, step.to, stripOnly),
+        step.slide.subtitle,
+      );
+    }
   }
   const report = rows.join("\n");
   writeFileSync(join(out, "holds.txt"), `${report}\n`);
@@ -426,14 +590,24 @@ function main() {
   if (short > 0) fail(`${short} slide(s) hold for less than their words need`);
 }
 
-/** Seconds of the video, around the slide's planned window, whose frames match the slide's still.
- * A clip slide is matched on its subtitle strip only. */
-function measure(video, still, step, stripOnly) {
-  const stats = join(dirname(still), `${step.name}.psnr`);
+function scores(stats) {
+  return readFileSync(stats, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const value = /psnr_avg:(\S+)/.exec(line)?.[1];
+      return value === "inf" ? INFINITE_PSNR : Number(value);
+    });
+}
+
+/** Seconds of the video, around the window planned for a still (`start` to `end`), whose frames
+ * match it. A clip slide is matched on its subtitle strip only. */
+function measure(video, still, name, start, end, stripOnly) {
+  const stats = join(dirname(still), `${name}.psnr`);
   const margin = TRANSITION * 2;
-  const from = Math.max(0, step.start - margin);
-  const length = step.duration + 2 * margin;
-  const crop = stripOnly ? `,crop=${WIDTH}:${STRIP}:0:${AREA}` : "";
+  const from = Math.max(0, start - margin);
+  const length = end - start + 2 * margin;
+  const crop = stripOnly ? `,${STRIP_CROP}` : "";
   run(
     "ffmpeg",
     [
@@ -455,24 +629,16 @@ function measure(video, still, step, stripOnly) {
       "null",
       "-",
     ],
-    `measure ${step.name}`,
+    `measure ${name}`,
   );
-  const scores = readFileSync(stats, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => {
-      const value = /psnr_avg:(\S+)/.exec(line)?.[1];
-      return value === "inf" ? INFINITE_PSNR : Number(value);
-    });
-  const centre = Math.min(scores.length - 1, Math.round(((step.from + step.to) / 2 - from) * FPS));
-  const floor = Math.max(...scores) - MATCH_DB;
-  if (!(scores[centre] >= floor)) return 0;
-  // The run of matching frames that holds the slide's middle frame.
+  const frames = scores(stats);
+  const centre = Math.min(frames.length - 1, Math.round(((start + end) / 2 - from) * FPS));
+  if (!(frames[centre] >= Math.max(...frames) - MATCH_DB)) return 0;
   let first = centre;
-  let end = centre;
-  while (first > 0 && scores[first - 1] >= floor) first -= 1;
-  while (end < scores.length - 1 && scores[end + 1] >= floor) end += 1;
-  return (end - first + 1) / FPS;
+  let last = centre;
+  while (first > 0 && Math.abs(frames[first - 1] - frames[first]) < STEP_DB) first -= 1;
+  while (last < frames.length - 1 && Math.abs(frames[last + 1] - frames[last]) < STEP_DB) last += 1;
+  return (last - first + 1) / FPS;
 }
 
 main();

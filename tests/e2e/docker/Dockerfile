@@ -10,12 +10,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # The first line is what ci.yml's rust-desktop job installs to build the shell. Xvfb is the
 # display; openbox gives windows focus and activation the way a desktop does, and xdotool asks it
-# for them (launch.ts); dbus is the session bus GTK and WebKitGTK expect. The fonts stand in for
-# the macOS ones the tokens name (fonts.conf).
+# for them (launch.ts); dbus is the session bus GTK and WebKitGTK expect. ffmpeg records the app's
+# window off the display for an evidence video (`cargo xtask evidence`, record 132). The fonts stand
+# in for the macOS ones the tokens name (fonts.conf).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev \
       build-essential pkg-config curl ca-certificates git unzip xz-utils \
-      xvfb xauth openbox x11-utils xdotool dbus dbus-x11 at-spi2-core \
+      xvfb xauth openbox x11-utils xdotool dbus dbus-x11 at-spi2-core ffmpeg \
       locales fonts-dejavu-core fonts-liberation fonts-noto-core fonts-noto-color-emoji \
       fonts-jetbrains-mono \
   && sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen && locale-gen \

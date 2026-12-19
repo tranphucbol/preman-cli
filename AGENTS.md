@@ -32,6 +32,9 @@ lists every command.
 - `cargo xtask media [--theme <id>]` - re-record the README GIFs in `catppuccin-dark` into
   `apps/desktop/media/`; when every scene passes it copies them over `docs/media/`, which the
   README shows. Commit both in the same commit (records 080, 119)
+- `cargo xtask evidence [--out DIR] [--scale 1|2] --spec ./media/<scene>.e2e.ts` - record one media
+  scene in the headless box at 30 fps for a pull request's evidence video, into `DIR` and never
+  into the repo (record 132; the local-testing skill's `ui-evidence.md`)
 - `cargo xtask dist [--target T] [--out DIR]` - CLI binaries and archives into `target/dist`
 - `cargo xtask npm <version> <binaries-dir> <out-dir>` - the npm packages from built binaries
 - `cargo xtask codegen [--check]` - regenerate the themes, the website's tokens.css and the sandbox
